@@ -71,6 +71,10 @@ class GBA {
       }
     }
     this.saveType = type; this.saveData = new Uint8Array(size).fill(0xFF);
+    // relógio do cartucho (Pokémon Ruby/Sapphire/Emerald, Boktai...): chip S-3511 ligado no GPIO 0x080000C4
+    this.rtcOn = false;
+    for (let i = 0; i < n; i += 4) if (rom[i] === 0x53 && is(i, 'SIIRTC_V')) { this.rtcOn = true; break; }
+    this.rtc = { pins: 0, dir: 0, ctl: 0, step: 0, bits: 0, nb: 0, cmd: 0, active: 0, left: 0, control: 0x40, time: [0, 0, 0, 0, 0, 0, 0, 0] };
     this.saveDirty = false; this.saveUsed = false;
   }
   getSave() { return this.saveUsed ? this.saveData.slice() : null; }
@@ -111,7 +115,9 @@ class GBA {
       case 5: return this.pal[a & 0x3FF];
       case 6: a &= 0x1FFFF; if (a >= 0x18000) a -= 0x8000; return this.vram[a];
       case 7: return this.oam[a & 0x3FF];
-      case 8: case 9: case 10: case 11: case 12: case 13: return this.rom[a & this.romMask];
+      case 8: if (this.rtcOn && a >= 0x080000C4 && a <= 0x080000C9 && this.rtc.ctl & 1) return (this.gpioRead(a & ~1) >> ((a & 1) * 8)) & 0xFF;
+      // falls through
+      case 9: case 10: case 11: case 12: case 13: return this.rom[a & this.romMask];
       case 14: case 15: return this.saveRead(a);
     }
     return 0;
@@ -128,7 +134,9 @@ class GBA {
       case 7: return this.oam16[(a & 0x3FF) >> 1];
       case 13: if (this.saveType === SAVE_EEPROM) return this.eepromRead();
       // falls through
-      case 8: case 9: case 10: case 11: case 12: return this.rom16[(a & this.romMask) >> 1];
+      case 8: if (this.rtcOn && a >= 0x080000C4 && a <= 0x080000C8 && this.rtc.ctl & 1) return this.gpioRead(a);
+      // falls through
+      case 9: case 10: case 11: case 12: return this.rom16[(a & this.romMask) >> 1];
       case 14: case 15: return this.saveRead(a) * 0x101;
     }
     return 0;
@@ -168,6 +176,7 @@ class GBA {
       case 5: this.pal16[(a & 0x3FF) >> 1] = v; return;
       case 6: a &= 0x1FFFF; if (a >= 0x18000) a -= 0x8000; this.vram16[a >> 1] = v; return;
       case 7: this.oam16[(a & 0x3FF) >> 1] = v; return;
+      case 8: if (this.rtcOn && a >= 0x080000C4 && a <= 0x080000C8) this.gpioWrite(a, v & 0xFFFF); return;
       case 14: case 15: this.saveWrite(a, v & 0xFF); return;
     }
   }
@@ -185,6 +194,53 @@ class GBA {
   }
 
   // ----- Save (SRAM / Flash / EEPROM) -----
+  // ----- GPIO + relógio S-3511 -----
+  gpioRead(a) { const r = this.rtc; return a === 0x080000C4 ? r.pins & 0xF : a === 0x080000C6 ? r.dir & 0xF : r.ctl & 1; }
+  gpioWrite(a, v) {
+    const r = this.rtc;
+    if (a === 0x080000C6) { r.dir = v & 0xF; return; }
+    if (a === 0x080000C8) { r.ctl = v & 1; return; }
+    r.pins = (r.pins & ~r.dir) | (v & r.dir); this.rtcPins();
+  }
+  rtcOut(bit) { const r = this.rtc; r.pins = (r.pins & r.dir) | ((5 | (bit << 1)) & ~r.dir & 0xF); }
+  rtcPins() {
+    const r = this.rtc, p = r.pins;
+    if (r.step === 0) { if ((p & 5) === 1) r.step = 1; return; }
+    if (r.step === 1) { if ((p & 5) === 5) r.step = 2; else if ((p & 5) !== 1) r.step = 0; return; }
+    if (!(p & 1)) { r.bits = (r.bits & ~(1 << r.nb)) | (((p & 2) >> 1) << r.nb); return; }
+    if (!(p & 4)) { r.nb = 0; r.left = 0; r.active = 0; r.cmd = 0; r.bits = 0; r.step = p & 1; this.rtcOut(0); return; }
+    if (!r.active) { if (++r.nb === 8) this.rtcBegin(); }
+    else if (!(r.cmd & 0x80)) { if (++r.nb === 8) this.rtcByte(); }
+    else this.rtcOut(this.rtcBit());
+  }
+  rtcBegin() {
+    const r = this.rtc; let c = r.bits & 0xFF;
+    if ((c & 0xF) !== 6) { let x = 0; for (let i = 0; i < 8; i++) x |= ((c >> i) & 1) << (7 - i); c = x; } // alguns jogos mandam o comando ao contrário
+    r.bits = 0; r.nb = 0; r.left = 0; r.active = 0; r.cmd = 0;
+    if ((c & 0xF) !== 6) return;
+    const k = (c >> 4) & 7; r.cmd = c; r.left = [0, 0, 7, 0, 1, 0, 3, 0][k]; r.active = r.left > 0 ? 1 : 0;
+    if (k === 0) r.control = 0;
+    if (k === 2 || k === 6) this.rtcClock();
+    if (!r.left) r.cmd = 0;
+  }
+  rtcByte() {
+    const r = this.rtc; r.left--;
+    if (((r.cmd >> 4) & 7) === 4) r.control = r.bits & 0xFF;
+    r.bits = 0; r.nb = 0; if (r.left <= 0) { r.active = 0; r.cmd = 0; }
+  }
+  rtcBit() {
+    const r = this.rtc; if (r.left <= 0) return 0;
+    const k = (r.cmd >> 4) & 7, byte = k === 4 ? r.control : (k === 2 || k === 6) ? r.time[7 - r.left] : 0;
+    const out = (byte >> r.nb) & 1;
+    if (r.nb === 7) { r.nb = 0; if (--r.left <= 0) { r.active = 0; r.cmd = 0; } } else r.nb++;
+    return out;
+  }
+  rtcClock() {
+    const d = new Date(), bcd = (x) => ((x / 10) | 0) << 4 | (x % 10), h = d.getHours(), r = this.rtc;
+    r.time[0] = bcd(d.getFullYear() % 100); r.time[1] = bcd(d.getMonth() + 1); r.time[2] = bcd(d.getDate()); r.time[3] = d.getDay();
+    r.time[4] = r.control & 0x40 ? bcd(h) : bcd(h % 12) | (h >= 12 ? 0x80 : 0);
+    r.time[5] = bcd(d.getMinutes()); r.time[6] = bcd(d.getSeconds());
+  }
   saveRead(a) {
     if (this.saveType === SAVE_FLASH) {
       a &= 0xFFFF; const f = this.fl;
@@ -1195,7 +1251,7 @@ class GBA {
     s.timers = this.timers.map(t => ({ ...t, ovf: t.ovf === Infinity ? -1 : t.ovf }));
     s.dma = this.dma.map(d => ({ ...d }));
     s.fifo = this.fifo.map(f => ({ buf: f.buf.slice(), rd: f.rd, wr: f.wr, n: f.n, cur: f.cur, timer: f.timer }));
-    s.fl = { ...this.fl }; s.apu = this.apu.getState();
+    s.fl = { ...this.fl }; s.apu = this.apu.getState(); s.rtc = { ...this.rtc, time: this.rtc.time.slice() };
     return s;
   }
   loadState(s) {
@@ -1205,7 +1261,7 @@ class GBA {
     s.timers.forEach((t, i) => Object.assign(this.timers[i], t, { ovf: t.ovf < 0 ? Infinity : t.ovf }));
     s.dma.forEach((d, i) => Object.assign(this.dma[i], d));
     s.fifo.forEach((f, i) => { const g = this.fifo[i]; g.buf.set(f.buf); g.rd = f.rd; g.wr = f.wr; g.n = f.n; g.cur = f.cur; g.timer = f.timer; });
-    Object.assign(this.fl, s.fl); this.apu.setState(s.apu);
+    Object.assign(this.fl, s.fl); this.apu.setState(s.apu); if (s.rtc) Object.assign(this.rtc, s.rtc);
     this.updNextTimer(); this.updateIrq(); if (s.sc.halted) this.halted = true;
     this.saveDirty = true; this.audioLen = 0;
   }
