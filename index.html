@@ -6142,12 +6142,21 @@ const ctrl = $('controls');
 const onTouch = (e) => {
   if (e.target.closest('button')) return;
   e.preventDefault();
-  touchKeys = keysFromTouches(e.touches); applyKeys();
+  // deitado, a área dos controles cobre a imagem: toque em cima da imagem do DS/3DS vai para a tela de toque
+  let rest = [...e.touches];
+  if (gb && (gb.sys === 'nds' || gb.sys === '3ds')) {
+    const pen = rest.find(onCanvas);
+    if (pen) { penAt(pen, true); penCtl = true; rest = rest.filter(t => t !== pen); }
+    else if (penCtl) { penAt(null, false); penCtl = false; }
+  }
+  touchKeys = keysFromTouches(rest); applyKeys();
 };
+let penCtl = false;
+function onCanvas(t) { const r = canvas.getBoundingClientRect(); return t.clientX >= r.left && t.clientX < r.right && t.clientY >= r.top && t.clientY < r.bottom; }
 ['touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(ev => ctrl.addEventListener(ev, onTouch, { passive: false }));
 // mouse (computador)
 let mouseDown = false;
-ctrl.addEventListener('mousedown', (e) => { if (e.target.closest('button')) return; mouseDown = true; touchKeys = keysFromTouches([e]); applyKeys(); });
+ctrl.addEventListener('mousedown', (e) => { if (e.target.closest('button')) return; if (gb && (gb.sys === 'nds' || gb.sys === '3ds') && onCanvas(e)) { penMouse = true; penAt(e, true); return; } mouseDown = true; touchKeys = keysFromTouches([e]); applyKeys(); });
 window.addEventListener('mousemove', (e) => { if (mouseDown) { touchKeys = keysFromTouches([e]); applyKeys(); } });
 window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; touchKeys = 0; applyKeys(); } });
 // tela de toque do DS (metade de baixo da imagem)
