@@ -3,7 +3,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const C = (f) => require(path.join(__dirname, '..', 'src', 'cores', f));
-const { GB } = C('gbcore.js'), { GBA } = C('gba.js'), { NDS } = C('nds.js');
+const { GB } = C('gbcore.js'), { GBA } = C('gba.js'), { NDS } = C('nds.js'), { N3DS } = C('n3ds.js');
 const fx = (n) => new Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', n)));
 const hex = (v) => (v >>> 0).toString(16);
 let pass = 0, failN = 0, group = '';
@@ -173,6 +173,92 @@ section('DS 3D sombreamento', () => {
   W(0x04000440, 3); W(0x04000454, 0); W(0x04000470, F(128)); W(0x04000470, 0); W(0x04000470, 0); W(0x04000440, 2);
   W(0x040004A8, (1 << 30)); W(0x04000488, 0); check('texcoord pela matriz (modo 1) em texels', g.g.s, 8);
 });
+section('3DS fase inicial', () => {
+  // monta um cartucho .3ds de teste: NCSD -> NCCH (sem criptografia) -> ExHeader + ExeFS(.code compactado em BLZ)
+  const prog = [0xE3A0002A, 0xE6EF1070, 0xE6BF2F31, 0xEF00003D, 0xEF000003]; // mov r0,#42; uxtb r1,r0; rev r2,r1; svc 3D; svc 3
+  const prefix = new Uint8Array(64); prog.forEach((w, i) => { prefix[i * 4] = w & 255; prefix[i * 4 + 1] = (w >>> 8) & 255; prefix[i * 4 + 2] = (w >>> 16) & 255; prefix[i * 4 + 3] = w >>> 24; });
+  const rev = [0, 0, 0, 0, 0, 0, 0, 0, 0]; for (let k = 0; k < 2; k++) { rev.push(0xFF); for (let i = 0; i < 8; i++) rev.push(0xF0, 0x00); }
+  const region = rev.reverse(), n = 64 + region.length + 8, outLen = 64 + 8 + 2 * 8 * 18;
+  const code = new Uint8Array(n); code.set(prefix); code.set(region, 64); const cdv = new DataView(code.buffer);
+  cdv.setUint32(n - 8, ((8 << 24) | (n - 64)) >>> 0, true); cdv.setUint32(n - 4, outLen - n, true);
+  const dec = N3DS.blz(code); check('BLZ: tamanho descompactado', dec.length, outLen);
+  check('BLZ: código preservado e zeros expandidos', dec[0] === 0x2A && dec[63] === 0 && dec.slice(64).every((b) => b === 0), true);
+  const mk = (crypt) => {
+    const f = new Uint8Array(0x2000), dv = new DataView(f.buffer), str = (o, t) => { for (let i = 0; i < t.length; i++) f[o + i] = t.charCodeAt(i); };
+    str(0x100, 'NCSD'); dv.setUint32(0x120, 1, true); dv.setUint32(0x124, 0xF, true);
+    const N = 0x200; str(N + 0x100, 'NCCH'); str(N + 0x150, 'CTR-P-LETS'); dv.setUint32(N + 0x118, 0x00012345, true); dv.setUint32(N + 0x11C, 0x00040000, true);
+    f[N + 0x18B] = 2; f[N + 0x18F] = crypt ? 0 : 4; dv.setUint32(N + 0x180, 0x400, true); dv.setUint32(N + 0x1A0, 4, true); dv.setUint32(N + 0x1A4, 2, true);
+    const E = N + 0x200; str(E, 'LETEST'); f[E + 0xD] = 1; dv.setUint32(E + 0x10, 0x100000, true); dv.setUint32(E + 0x14, 1, true); dv.setUint32(E + 0x18, outLen, true);
+    dv.setUint32(E + 0x20, 0x101000, true); dv.setUint32(E + 0x30, 0x102000, true);
+    const X = N + 0x800; str(X, '.code'); dv.setUint32(X + 8, 0, true); dv.setUint32(X + 12, n, true); f.set(code, X + 0x200);
+    return f;
+  };
+  const g = new N3DS(mk(false));
+  check('3DS: formato reconhecido', g.info.kind, 'NCSD (.3ds/.cci)'); check('3DS: código do produto', g.info.code, 'CTR-P-LETS');
+  check('3DS: não criptografado', g.info.encrypted, false); check('3DS: tela 400x480', g.width * 1000 + g.height, 400480);
+  for (let i = 0; i < 3; i++) g.runFrame();
+  check('ARM11: UXTB', g.cpu.r[1], 42); check('ARM11: REV', g.cpu.r[2] >>> 0, 0x2A000000);
+  check('ARM11: chamadas ao sistema registradas', g.svcLog.join(','), '61,3'); check('ARM11: encerrou pelo ExitProcess', /ExitProcess/.test(g.stopped), true);
+  const e = new N3DS(mk(true)); check('3DS criptografado é identificado sem rodar', e.info.encrypted && !e.cpu, true);
+  check('3DS: diagnóstico', /3DS em produção/.test(g.diag()), true);
+  // homebrew de teste (tests/fixtures-src/3ds): srv, gsp, hid, memória linear, thread, VFP, telas e VBlank
+  const h = new N3DS(fx('3ds-hello.3dsx'));
+  for (let i = 0; i < 20; i++) { if (i === 10) { h.press(4, true); h.touch(100, 50, true); } h.runFrame(); }
+  const st = (i) => h.mem.r32(0x102000 + i * 4) >>> 0;
+  check('3dsx: serviços gsp::Gpu e hid:USER abertos', st(1), 1); check('3dsx: memória linear em 0x30000000', st(2), 0x30000000);
+  check('VFP: soma harmônica (float)', st(3), 2928); check('VFP: conta em double', st(4), 250);
+  check('3dsx: quadros com espera do VBlank', st(5) >= 15, true); check('thread extra rodou e acordou pela arbitragem', st(7), 15);
+  check('HID: botão A chega no jogo', st(6), 1);
+  check('tela de cima desenhada pelo jogo', h.out[0] >>> 0, 0xff400000);
+  // GPU PICA200: triângulo com lista de comandos, shader, rasterização e DisplayTransfer
+  const tr = new N3DS(fx('3ds-tri.3dsx')); for (let i = 0; i < 4; i++) tr.runFrame();
+  check('PICA200: lista de comandos executada', tr.gpuStats.lists, 1); check('PICA200: um triângulo desenhado', tr.gpuStats.tris, 1);
+  check('PICA200: fundo limpo pela cópia', tr.out[5 * 400 + 5] >>> 0, 0xff403020);
+  const pc = (x, y) => tr.out[y * 400 + x] >>> 0, red = (c) => (c & 255) > 150 && ((c >> 8) & 255) < 100;
+  check('PICA200: cores interpoladas (centro mistura as três)', pc(200, 120), (v) => (v & 255) > 40 && ((v >> 8) & 255) > 40 && ((v >> 16) & 255) > 40);
+  { // ISA do shader: MUL com uniforme + MAD
+    const f32 = (x) => { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, x, true); return b.getUint32(0, true); };
+    tr.gpuWrite(0x2C0, 0x80000000, 15); [5, 4, 3, 2].forEach((x) => tr.gpuWrite(0x2C1, f32(x), 15));
+    tr.gpuWrite(0x2CB, 0x100, 15); [((0x08 << 26) | (0x10 << 21) | (0x20 << 12)) >>> 0, ((0x38 << 26) | (0x10 << 17) | (1 << 5)) >>> 0, 0x88000000].forEach((w) => tr.gpuWrite(0x2CC, w, 15));
+    tr.gpuWrite(0x2BA, 0x100, 15); const inp = new Float32Array(64); inp.set([1, 1, 1, 1, 10, 20, 30, 40]);
+    check('shader: MUL com uniforme + MAD', Array.from(tr.vsRun(inp).subarray(0, 4)).join(','), '12,23,34,45');
+  }
+  { // iluminação: luz direcional branca vinda de +z
+    const R = tr.pr; R.fill(0, 0x140, 0x1E0); R[0x142] = (255 << 20) | (255 << 10) | 255; R[0x145] = 0x3C00; R[0x149] = 1; R[0x1C4] = 0x30000;
+    check('luz: normal virada para a luz fica clara', tr.gpuLight([0, 0, 0, 1], [0, 0, 1])[0].slice(0, 3).join(','), '1,1,1');
+    check('luz: normal de lado fica escura', tr.gpuLight([Math.SQRT1_2, 0, 0, Math.SQRT1_2], [0, 0, 1])[0][0] < 0.01, true);
+  }
+  { // arquivos internos (romfs) pelo fs:USER
+    const f = new N3DS(fx('3ds-fs.3dsx')); for (let i = 0; i < 3; i++) f.runFrame();
+    const st = (i) => f.mem.r32(f.info.data.addr + i * 4) >>> 0;
+    check('romfs: abre e mede o arquivo', st(1) + ':' + st(2), '0:64'); check('romfs: lê os dados certos', st(3) + ':' + st(4) + ':' + st(5), '16:40:171');
+  }
+  { // estêncil, névoa e shader de geometria (registros direto na GPU)
+    const W = (r, v) => tr.gpuWrite(r, v >>> 0, 15), Vt = (x, y, c) => ({ pos: [x, y, -0.5, 1], col: c, tc0: [0, 0], tc1: [0, 0], tc2: [0, 0], quat: [0, 0, 0, 1], view: [0, 0, 1] });
+    const T = tr.gpuTarget();
+    W(0x8F, 0); W(0x107, 0x0F00); W(0x104, 0); W(0x100, 0); W(0xE0, 0);
+    W(0x105, 1 | (1 << 4) | (0xFF << 8) | (5 << 16) | (0xFF << 24)); W(0x106, 2 << 8); // sempre passa, escreve 5
+    tr.gpuTri(Vt(-0.3, -0.3, [1, 1, 1, 1]), Vt(0.3, -0.3, [1, 1, 1, 1]), Vt(0, 0.3, [1, 1, 1, 1]));
+    const st0 = tr.mem.r8(T.depth + (((200 >> 3) * T.w * 8) + (120 >> 3) * 64 + 0) * 4 + 3);
+    W(0x105, 1 | (2 << 4) | (0 << 16) | (0xFF << 24)); W(0x106, 0); // só passa onde o estêncil é 0
+    const before = tr.gpuStats.px; tr.gpuTri(Vt(-0.3, -0.3, [1, 0, 0, 1]), Vt(0.3, -0.3, [1, 0, 0, 1]), Vt(0, 0.3, [1, 0, 0, 1]));
+    check('estêncil: escreve a referência', st0, 5); check('estêncil: bloqueia onde já foi marcado', tr.gpuStats.px - before, 0);
+    W(0x105, 0);
+    W(0xE0, 5); W(0xE1, 0x00FF00); W(0xE6, 0); for (let i = 0; i < 128; i++) W(0xE8, 0); // névoa total verde
+    tr.gpuTri(Vt(-0.3, -0.3, [1, 0, 0, 1]), Vt(0.3, -0.3, [1, 0, 0, 1]), Vt(0, 0.3, [1, 0, 0, 1]));
+    const c = tr.readPx(T.color + (((T.h - 1 - 200) >> 3) * T.w * 8 + (120 >> 3) * 64) * 4, 0);
+    check('névoa: pinta com a cor da névoa', c.slice(0, 3).join(','), '0,255,0'); W(0xE0, 0);
+    // shader de geometria: um ponto vira um triângulo
+    const f32 = (x) => { const b = new DataView(new ArrayBuffer(4)); b.setFloat32(0, x, true); return b.getUint32(0, true); };
+    W(0x290, 0x80000000); [0, 0, 0, 0.5].forEach((x) => W(0x291, f32(x))); [0, 0, 0.5, 0].forEach((x) => W(0x291, f32(x)));
+    W(0x29B, 0); [(0x2B << 26), 0x4C000000, 0x4C201000, (0x2A << 26), (0x2B << 26) | (1 << 24), 0x00020000, (0x2A << 26), (0x2B << 26) | (2 << 24) | (1 << 22), 0x00021000, (0x2A << 26), 0x88000000].forEach((w) => W(0x29C, w));
+    W(0x2A5, 0); W(0x2A6, 0x0D86C36F); W(0x28A, 0); W(0x289, 1); W(0x2BD, 3); W(0x229, 2); W(0x2BA, 0);
+    const tris = tr.gpuStats.tris; const inp = new Float32Array(64); inp.set([0, 0, -0.5, 1, 0, 0, 1, 1]); tr.gpuVertex(inp);
+    check('shader de geometria: um ponto vira um triângulo', tr.gsStats + ':' + (tr.gpuStats.tris - tris), '1:1'); W(0x229, 0);
+  }
+  check('PICA200: vértice vermelho aparece', [...Array(400).keys()].some((x) => red(pc(x, 120))), true);
+ check('tela de baixo: cor com A e toque', h.out[300 * 400 + 200] >>> 0, 0xffc864ff);
+});
 section('DS salvar estado', () => {
   const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 40; i++) g.runFrame();
   const st = g.saveState(); const ram = g.ram.b.slice(0, 0x100000), pc9 = g.cpu[0].r[15], pc7 = g.cpu[1].r[15], vc = g.dFrame;
@@ -184,6 +270,22 @@ section('DS salvar estado', () => {
   for (let i = 0; i < 20; i++) { g.runFrame(); h.runFrame(); }
   let eq = true; for (let i = 0; i < g.out.length; i++) if (g.out[i] !== h.out[i]) { eq = false; break; }
   check('continuar do estado dá o mesmo resultado em outra cópia', eq && g.cpu[0].r[15] === h.cpu[0].r[15], true);
+});
+section('DS Wi-Fi básico', () => {
+  const g = new NDS(fx('nds-test.nds'));
+  check('Wi-Fi: chip identificado (W_ID)', g.r16(1, 0x04808000), 0x1440);
+  g.w16(1, 0x04804000, 0x1234); check('Wi-Fi: memória guarda o que foi escrito', g.r16(1, 0x04804000), 0x1234);
+  g.w16(1, 0x04808158, 0x6000); check('Wi-Fi: baseband responde o ID 0x6D', g.r16(1, 0x0480815C), 0x6D);
+  check('Wi-Fi: rádio nunca fica ocupado', g.r16(1, 0x0480815E) | g.r16(1, 0x04808180), 0);
+});
+section('DS firmware', () => {
+  const g = new NDS(fx('nds-test.nds')), fw = g.fw;
+  let ok = true; for (let b = 0x3FA00; b < 0x3FD00; b += 0x100) if (fw[b + 0xE7] !== 0xFF) ok = false;
+  check('firmware: conexões Wi-Fi marcadas como não configuradas', ok, true);
+  const spi = (bytes) => { const out = []; bytes.forEach((b, i) => { g.spicnt = 0x8100 | (i < bytes.length - 1 ? 0x800 : 0); g.spiWrite(b); out.push(g.spidata); }); return out; };
+  check('firmware: ID do chip de flash', spi([0x9F, 0, 0, 0]).slice(1).join(','), '32,64,18');
+  check('firmware: leitura rápida (0x0B) igual à normal', spi([0x0B, 3, 0xFE, 0, 0, 0]).slice(5)[0], spi([0x03, 3, 0xFE, 0, 0]).slice(4)[0]);
+  check('firmware: CRC das conexões Wi-Fi não é FFFF', (fw[0x3FAFE] | (fw[0x3FAFF] << 8)) !== 0xFFFF, true);
 });
 section('DS cartucho e save', () => {
   const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 15; i++) g.runFrame();

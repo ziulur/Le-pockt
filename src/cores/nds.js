@@ -68,6 +68,12 @@ class NDS {
       `3D polis ${this.dPolys} trocas ${this.dSwaps} dma3d ${this.dDma7}\n3Dq cmds ${this.d3s ? this.d3s.cmd : 0} begin ${this.d3s ? this.d3s.beg : 0} vtx ${this.d3s ? this.d3s.vtx : 0} costas ${this.d3s ? this.d3s.cull : 0} fora ${this.d3s ? this.d3s.clip : 0}\n3Dv fora ${this.d3s && this.d3s.out ? this.d3s.out : '-'} | dentro ${this.d3s && this.d3s.inn ? this.d3s.inn : '-'}\n3Df proj ${this.d3s && this.d3s.outP || '-'} | pos ${this.d3s && this.d3s.outM || '-'}\n3Dp ${this.d3s && this.d3s.poly || '-'}\n3Dl ${this.d3s && this.d3s.list || '-'}\nPIX ${this.pixDiag()}\n3Dt ${this.d3s && this.d3s.pal || '-'} | escritas LCDC ${this.dLcdc} | trocas VRAM ${this.dRemap}\nPROJ ${this.g ? Array.from(this.g.proj, (x) => x.toFixed(2)).join(' ') : ''}\nPOS ${this.g ? Array.from(this.g.pos, (x) => x.toFixed(2)).join(' ') : ''} sp ${this.g ? this.g.sp : 0}\nIRQ9 ${[...this.dIrq].map((v, i) => v ? i + ':' + v : '').filter(Boolean).join(' ')} ctl ${h(io[0][0x60 >> 2], 4)} irq ${g.irq}`,
       `IPC sync ${this.ipcOut[0]}/${this.ipcOut[1]} fifo ${this.fifo[0].n}/${this.fifo[1].n} cnt ${h(this.fcnt[0], 4)}/${h(this.fcnt[1], 4)} err ${this.ferr[0]}/${this.ferr[1]}`,
       `CARD ctl ${h(this.romctrl)} cmd ${h(io[this.cardC][0x1A8 >> 2])} leituras ${this.dCard}`,
+      `WIFI acessos ${this.dWifi || 0} · SPI7 energia ${this.dSpi ? this.dSpi[0] : 0} firmware ${this.dSpi ? this.dSpi[1] : 0} (cmds ${(this.dFw || []).map((x) => h(x, 2)).join(' ')}) toque ${this.dSpi ? this.dSpi[2] : 0}`,
+      `FIFO 9→7 ${this.dFifo ? this.dFifo[0].map((x) => h(x)).join(' ') : '-'}`,
+      `FIFO 7→9 ${this.dFifo ? this.dFifo[1].map((x) => h(x)).join(' ') : '-'}`,
+      `R7 ${Array.from(this.cpu[1].r.slice(0, 8), x => h(x)).join(' ')}`,
+      `COD7 ${((a0) => { const o = []; for (let a = a0; a < a0 + 32; a += 2) o.push(h(this.r16(1, a >>> 0), 4)); return h(a0) + ': ' + o.join(' '); })(((this.cpu[1].r[15] & ~1) - 0x14) >>> 0)}`,
+      `ESPERA9 ${(() => { const pc = (this.cpu[0].r[15] & ~3) >>> 0; for (let a = pc - 4; a >= pc - 40; a -= 4) { const op = this.r32(0, a >>> 0) >>> 0; if ((op & 0xFFFF0000) === 0xE59F0000) { const p = (a + 8 + (op & 0xFFF)) >>> 0, v = this.r32(0, p) >>> 0; return h(a) + ' lê [' + h(v) + '] = ' + h(this.r32(0, v) >>> 0); } } return '-'; })()}`,
       `SAVE end ${this.svAddrLen} tam ${this.saveData.length} usado ${this.saveUsed ? 1 : 0} ir ${this.irCart ? 1 : 0} cmds ${this.dSv.map(x => h(x, 2)).join(' ')}`,
       `SWI9 ${[...this.dSwi[0]].map(x => h(x, 2)).join(' ')} | SWI7 ${[...this.dSwi[1]].map(x => h(x, 2)).join(' ')}`,
       `R9 ${Array.from(this.cpu[0].r.slice(0, 8), x => h(x)).join(' ')}`,
@@ -126,6 +132,8 @@ class NDS {
     fw.set([0x00, 0x09, 0xBF, 0x12, 0x34, 0x56], 0x36);
     const wc = crc16(fw, 0x2C, 0x138, 0); fw[0x2A] = wc & 0xFF; fw[0x2B] = wc >> 8;
     fw.fill(0, 0x3FE00, 0x40000); fw.set(us, 0x3FE00); fw.set(us, 0x3FF00);
+    // configurações da Nintendo WFC (3 conexões, 0x3FA00..0x3FCFF): vazias, mas com CRC válido — jogos como Pokémon conferem
+    for (let b = 0x3FA00; b < 0x3FD00; b += 0x100) { fw.fill(0, b, b + 0x100); fw[b + 0xE7] = 0xFF; const k = crc16(fw, b, 0xFE, 0); fw[b + 0xFE] = k & 0xFF; fw[b + 0xFF] = k >> 8; }
   }
 
   reset() {
@@ -262,7 +270,7 @@ class NDS {
 
   // ================= E/S =================
   ioR(c, a) {
-    if (a >= 0x04100000) { if (a === 0x04100000) return this.fifoRecv(c); if (a === 0x04100010) return this.cardRead(); return 0; }
+    if (a >= 0x04100000) { if (a === 0x04100000) return this.fifoRecv(c); if (a === 0x04100010) return this.cardRead(); if (c === 1 && (a >>> 16) >= 0x0480 && (a >>> 16) < 0x0490) return this.wifiR(a & 0xFFFC) | (this.wifiR((a & 0xFFFC) + 2) << 16); return 0; }
     if (a & 0x00FFE000) return 0;
     const o = a & 0x1FFC, io = this.io[c];
     if (c === 0 && o >= 0x600 && o < 0x6A4) return this.gxRead(o);
@@ -286,6 +294,7 @@ class NDS {
     return io[o >> 2];
   }
   ioW(c, a, v, m) {
+    if (c === 1 && (a >>> 16) >= 0x0480 && (a >>> 16) < 0x0490) { const o = a & 0xFFFC; if (m & 0xFFFF) this.wifiW(o, v & 0xFFFF, m & 0xFFFF); if (m >>> 16) this.wifiW(o + 2, v >>> 16, m >>> 16); return; }
     if (a >= 0x04100000 || (a & 0x00FFE000)) return;
     const o = a & 0x1FFC, io = this.io[c], k = o >> 2, old = io[k], nv = ((old & ~m) | (v & m)) >>> 0;
     if (c === 1 && o >= 0x400 && o < 0x520) { this.sndRun(this.cpu[1].cycles); io[k] = nv; this.sndWrite(o, old, nv); return; }
@@ -316,7 +325,7 @@ class NDS {
       case 0x188: if (this.fcnt[c] & 0x8000) {
         const s = this.fifo[c];
         if (s.n === 16) { this.ferr[c] = 1; return; }
-        s.buf[(s.rd + s.n) & 15] = nv; s.n++;
+        s.buf[(s.rd + s.n) & 15] = nv; s.n++; const lg = this.dFifo || (this.dFifo = [[], []]); lg[c].push(nv); if (lg[c].length > 6) lg[c].shift();
         if (s.n === 1 && (this.fcnt[1 - c] & 0x400)) this.raise(1 - c, 1 << 18);
       } return;
       case 0x1A0: if (m & 0xFFFF) this.auxspicnt = nv & 0xE043; if (m & 0xFF0000) this.auxSpiWrite((nv >>> 16) & 0xFF); return;
@@ -392,6 +401,27 @@ class NDS {
     if (this.cardPos >= this.cardLen) this.cardDone();
     return v;
   }
+  // ----- Wi-Fi do ARM7: registradores e memória básicos (o jogo só precisa achar o chip e não travar) -----
+  wifiR(o) {
+    if (!this.wifi) this.wifiInit();
+    this.dWifi++;
+    o &= 0xFFFE; if (o >= 0x8000) o = 0x8000 | (o & 0xFFF);
+    switch (o) {
+      case 0x8000: return 0x1440; // W_ID (DS)
+      case 0x8044: this.wifiRnd = ((this.wifiRnd * 1103515245 + 12345) >>> 0); return (this.wifiRnd >>> 16) & 0x7FF; // W_RANDOM
+      case 0x815E: case 0x8180: return 0; // BB/RF ocupados: nunca
+      case 0x803C: return this.wifi[0x803C >> 1] | 0x0200; // W_POWERSTATE
+      default: return this.wifi[o >> 1];
+    }
+  }
+  wifiInit() { this.wifi = new Uint16Array(0x8000); this.bb = new Uint8Array(0x100); this.bb[0] = 0x6D; this.wifiRnd = 1; this.dWifi = this.dWifi || 0; }
+  wifiW(o, v, m) {
+    if (!this.wifi) this.wifiInit();
+    this.dWifi++;
+    o &= 0xFFFE; if (o >= 0x8000) o = 0x8000 | (o & 0xFFF);
+    v = (this.wifi[o >> 1] & ~m) | (v & m); this.wifi[o >> 1] = v;
+    if (o === 0x8158) { const idx = v & 0xFF, dir = (v >> 12) & 15; if (dir === 5) this.bb[idx] = this.wifi[0x815A >> 1] & 0xFF; else if (dir === 6) this.wifi[0x815C >> 1] = this.bb[idx]; } // baseband
+  }
   svAlloc(al, size) { this.svAddrLen = al; this.saveData = new Uint8Array(size || (al === 1 ? 512 : al === 2 ? 0x10000 : 0x100000)).fill(0xFF); }
   auxSpiWrite(v) {
     const last = !(this.auxspicnt & 0x40); let out;
@@ -440,10 +470,18 @@ class NDS {
   // ----- SPI do ARM7: firmware, tela de toque -----
   spiWrite(v) {
     const dev = (this.spicnt >> 8) & 3, hold = this.spicnt & 0x800; let out = 0;
+    (this.dSpi || (this.dSpi = [0, 0, 0, 0]))[dev]++;
     if (dev === 1) {
-      if (this.fwPos === 0) { this.fwCmd = v; this.fwAddr = 0; }
-      else if (this.fwCmd === 3) { if (this.fwPos <= 3) this.fwAddr = (this.fwAddr << 8) | v; else out = this.fw[this.fwAddr++ & 0x3FFFF]; }
+      // flash do firmware (tipo ST M45PE20): leitura normal e rápida, ID, status, escrita de página e apagar
+      const p = this.fwPos, cmd = p === 0 ? v : this.fwCmd;
+      if (p === 0) { this.fwCmd = v; this.fwAddr = 0; const L = this.dFw || (this.dFw = []); if (L[L.length - 1] !== v) { L.push(v); if (L.length > 8) L.shift(); } if (v === 0x06) this.fwWren = true; else if (v === 0x04) this.fwWren = false; }
+      else if (cmd === 0x03 || cmd === 0x0B) { if (p <= 3) this.fwAddr = (this.fwAddr << 8) | v; else if (cmd === 0x03 || p > 4) out = this.fw[this.fwAddr++ & 0x3FFFF]; }
+      else if (cmd === 0x9F) out = [0, 0x20, 0x40, 0x12][p] ?? 0;
+      else if (cmd === 0x05) out = this.fwWren ? 2 : 0;
+      else if (cmd === 0x0A || cmd === 0x02) { if (p <= 3) this.fwAddr = (this.fwAddr << 8) | v; else if (this.fwWren) this.fw[this.fwAddr++ & 0x3FFFF] = cmd === 0x02 ? this.fw[this.fwAddr & 0x3FFFF] & v : v; }
+      else if (cmd === 0xDB || cmd === 0xD8) { if (p <= 3) { this.fwAddr = (this.fwAddr << 8) | v; if (p === 3 && this.fwWren) { const n = cmd === 0xD8 ? 0x10000 : 0x100, b0 = this.fwAddr & 0x3FFFF & ~(n - 1); this.fw.fill(0xFF, b0, b0 + n); } } }
       this.fwPos = hold ? this.fwPos + 1 : 0;
+      if (!hold && (cmd === 0x0A || cmd === 0x02 || cmd === 0xDB || cmd === 0xD8)) this.fwWren = false;
     } else if (dev === 2) {
       if (this.tscPos === 1) out = (this.tscConv >> 5) & 0xFF; else if (this.tscPos === 2) out = (this.tscConv << 3) & 0xFF;
       if (v & 0x80) {
