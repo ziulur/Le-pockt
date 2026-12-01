@@ -80,29 +80,27 @@
   body.gba .shoulder { display: flex; }
   .turbo.on { color: var(--accent2); }
 
-  /* paisagem */
+  /* paisagem: tela no meio ocupando a altura toda, controles nas laterais, menu discreto no topo */
   @media (orientation: landscape) and (max-height: 600px) {
-    header { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 3; padding: 6px 10px; pointer-events: none; }
-    header > * { pointer-events: auto; }
+    header { position: absolute; top: calc(4px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 5; padding: 0; gap: 6px; opacity: .3; transition: opacity .2s; }
+    header.peek { opacity: 1; }
     #gameTitle, .logo { display: none; }
-    header { justify-content: flex-end; }
-    #stage { position: absolute; inset: 0; align-items: center; padding: 0; }
-    .bezel { width: auto; height: auto; max-width: none; padding: 10px; border-radius: 14px; }
-    .bezel canvas { height: auto; max-height: none; width: min(calc(100vw - 350px), calc((100vh - 40px) * var(--ar, 1.111))); }
+    header .iconbtn { height: 30px; min-width: 34px; padding: 0 9px; font-size: 13px; border-radius: 10px; }
+    #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+    .bezel { width: auto; height: auto; max-width: none; padding: 0; border-radius: 6px; background: transparent; box-shadow: none; }
+    .bezel canvas { height: auto; max-height: none; border-radius: 6px; width: min(calc(100vw - 380px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 4px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--ar, 1.111))); }
     #controls { position: absolute; inset: 0; min-height: 0; }
-    .dpad { left: 14px; } .ab { right: 4px; }
-    .ss { left: auto; right: 34px; bottom: 14px; transform: none; gap: 10px; flex-direction: row; }
+    .dpad { left: calc(12px + env(safe-area-inset-left)); top: 56%; }
+    .ab { right: calc(6px + env(safe-area-inset-right)); top: 60%; }
+    .shoulder.sl { left: calc(12px + env(safe-area-inset-left)); top: 74px; } .shoulder.sr { right: calc(12px + env(safe-area-inset-right)); top: 74px; }
+    .ss { left: auto; right: calc(16px + env(safe-area-inset-right)); bottom: 8px; transform: none; gap: 8px; flex-direction: row; }
     .ss .pill { width: 56px; }
-    .turbo { right: auto; left: 30px; top: auto; bottom: 14px; transform: none; }
-    .shoulder.sl { left: 14px; top: 14px; } .shoulder.sr { right: 14px; top: 62px; }
+    .turbo { right: auto; left: calc(16px + env(safe-area-inset-left)); top: auto; bottom: 8px; transform: none; }
     .led { display: none; }
   }
 
   /* DS/3DS deitado com telas lado a lado: tela grande, botões por cima e meio transparentes */
   @media (orientation: landscape) and (max-height: 600px) {
-    /* DS/3DS deitado com uma tela em cima da outra: usa a altura inteira */
-    body.nds:not(.side) .bezel { padding: 3px; border-radius: 10px; background: transparent; box-shadow: none; }
-    body.nds:not(.side) .bezel canvas { width: min(calc(100vw - 300px), calc((100vh - 8px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--ar, .667))); }
     body.side .bezel { padding: 4px; border-radius: 10px; background: transparent; box-shadow: none; }
     body.side .bezel canvas { width: min(calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 16px) * var(--ar, 2.667))); }
     body.side .dpad, body.side .ab, body.side .shoulder, body.side .ss, body.side .turbo { opacity: .5; }
@@ -6221,6 +6219,9 @@ function setTurbo(v) { turbo = v; $('btnTurbo').classList.toggle('on', v); if (v
 $('btnTurbo').onclick = () => setTurbo(!turbo);
 function updatePause() { $('btnPause').textContent = paused ? '▶' : '❚❚'; $('btnPause').classList.toggle('on', paused); }
 $('btnPause').onclick = () => { if (!gb) return; paused = !paused; updatePause(); if (paused) persistSave(true); };
+// menu discreto deitado: some aos poucos, aparece forte quando tocado
+let peekT = 0; const hdr = document.querySelector('header');
+hdr.addEventListener('pointerdown', () => { hdr.classList.add('peek'); clearTimeout(peekT); peekT = setTimeout(() => hdr.classList.remove('peek'), 4000); }, true);
 function showPage(n) { document.querySelectorAll('#sheet .page').forEach((p) => p.classList.toggle('on', p.dataset.page === n)); const b = document.querySelector('#sheet .sheetBody'); if (b) b.scrollTop = 0; }
 document.querySelectorAll('#sheet [data-go]').forEach((b) => { b.onclick = () => showPage(b.dataset.go); });
 document.querySelectorAll('#sheet .back').forEach((b) => { b.onclick = () => showPage('main'); });
