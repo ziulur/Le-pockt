@@ -365,5 +365,19 @@ section('DS som', () => {
   const r = g.cpu[1].r; const sw = (n, a) => { r[0] = a; g.swi(1, g.cpu[1], n); return r[0] >>> 0; };
   check('BIOS tabela de volume (0 dB)', sw(0x1C, 723), 127); check('BIOS tabela de tom (oitava)', sw(0x1B, 767), (v) => v > 0xFF00);
 });
+section('GBA relógio (Pokémon Ruby/Sapphire/Emerald)', () => {
+  const rom = new Uint8Array(fx('gba-demo.gba')); const big = new Uint8Array(Math.max(rom.length, 0x2000)); big.set(rom); 'SIIRTC_V'.split('').forEach((c, i) => big[0x1000 + i] = c.charCodeAt(0));
+  const g = new GBA(big); check('detecta o relógio', g.rtcOn, true);
+  const W = (v) => g.write16(0x080000C4, v), R = () => g.read16(0x080000C4);
+  g.write16(0x080000C8, 1); g.write16(0x080000C6, 7);
+  const cmd = (b) => { W(1); W(5); for (let i = 0; i < 8; i++) { const bit = (b >> i) & 1; W(4 | (bit << 1)); W(5 | (bit << 1)); } };
+  const readByte = () => { g.write16(0x080000C6, 5); let v = 0; for (let i = 0; i < 8; i++) { W(4); W(5); v |= ((R() >> 1) & 1) << i; } g.write16(0x080000C6, 7); return v; };
+  W(1); cmd(0xC6); const st = readByte(); W(1); // lê o controle (comando 4)
+  check('controle em 24 horas', st & 0x40, 0x40);
+  W(0); W(1); cmd(0x65); // data e hora como o Pokémon manda (bits ao contrário)
+  const t = []; for (let i = 0; i < 7; i++) t.push(readByte()); W(1);
+  const d = new Date(), bcd = (x) => ((x / 10) | 0) << 4 | (x % 10);
+  check('ano', t[0], bcd(d.getFullYear() % 100)); check('mês', t[1], bcd(d.getMonth() + 1)); check('hora', t[4], bcd(d.getHours()));
+});
 console.log(`\n${pass} testes passaram, ${failN} falharam`);
 process.exit(failN ? 1 : 0);
