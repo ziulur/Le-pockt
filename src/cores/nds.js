@@ -68,7 +68,7 @@ class NDS {
       `3D polis ${this.dPolys} trocas ${this.dSwaps} dma3d ${this.dDma7}\n3Dq cmds ${this.d3s ? this.d3s.cmd : 0} begin ${this.d3s ? this.d3s.beg : 0} vtx ${this.d3s ? this.d3s.vtx : 0} costas ${this.d3s ? this.d3s.cull : 0} fora ${this.d3s ? this.d3s.clip : 0}\n3Dv fora ${this.d3s && this.d3s.out ? this.d3s.out : '-'} | dentro ${this.d3s && this.d3s.inn ? this.d3s.inn : '-'}\n3Df proj ${this.d3s && this.d3s.outP || '-'} | pos ${this.d3s && this.d3s.outM || '-'}\n3Dp ${this.d3s && this.d3s.poly || '-'}\n3Dl ${this.d3s && this.d3s.list || '-'}\nPIX ${this.pixDiag()}\n3Dt ${this.d3s && this.d3s.pal || '-'} | escritas LCDC ${this.dLcdc} | trocas VRAM ${this.dRemap}\nPROJ ${this.g ? Array.from(this.g.proj, (x) => x.toFixed(2)).join(' ') : ''}\nPOS ${this.g ? Array.from(this.g.pos, (x) => x.toFixed(2)).join(' ') : ''} sp ${this.g ? this.g.sp : 0}\nIRQ9 ${[...this.dIrq].map((v, i) => v ? i + ':' + v : '').filter(Boolean).join(' ')} ctl ${h(io[0][0x60 >> 2], 4)} irq ${g.irq}`,
       `IPC sync ${this.ipcOut[0]}/${this.ipcOut[1]} fifo ${this.fifo[0].n}/${this.fifo[1].n} cnt ${h(this.fcnt[0], 4)}/${h(this.fcnt[1], 4)} err ${this.ferr[0]}/${this.ferr[1]}`,
       `CARD ctl ${h(this.romctrl)} cmd ${h(io[this.cardC][0x1A8 >> 2])} leituras ${this.dCard}`,
-      `WIFI acessos ${this.dWifi || 0} · SPI7 energia ${this.dSpi ? this.dSpi[0] : 0} firmware ${this.dSpi ? this.dSpi[1] : 0} toque ${this.dSpi ? this.dSpi[2] : 0}`,
+      `WIFI acessos ${this.dWifi || 0} · SPI7 energia ${this.dSpi ? this.dSpi[0] : 0} firmware ${this.dSpi ? this.dSpi[1] : 0} (cmds ${(this.dFw || []).map((x) => h(x, 2)).join(' ')}) toque ${this.dSpi ? this.dSpi[2] : 0}`,
       `FIFO 9→7 ${this.dFifo ? this.dFifo[0].map((x) => h(x)).join(' ') : '-'}`,
       `FIFO 7→9 ${this.dFifo ? this.dFifo[1].map((x) => h(x)).join(' ') : '-'}`,
       `R7 ${Array.from(this.cpu[1].r.slice(0, 8), x => h(x)).join(' ')}`,
@@ -472,9 +472,16 @@ class NDS {
     const dev = (this.spicnt >> 8) & 3, hold = this.spicnt & 0x800; let out = 0;
     (this.dSpi || (this.dSpi = [0, 0, 0, 0]))[dev]++;
     if (dev === 1) {
-      if (this.fwPos === 0) { this.fwCmd = v; this.fwAddr = 0; }
-      else if (this.fwCmd === 3) { if (this.fwPos <= 3) this.fwAddr = (this.fwAddr << 8) | v; else out = this.fw[this.fwAddr++ & 0x3FFFF]; }
+      // flash do firmware (tipo ST M45PE20): leitura normal e rápida, ID, status, escrita de página e apagar
+      const p = this.fwPos, cmd = p === 0 ? v : this.fwCmd;
+      if (p === 0) { this.fwCmd = v; this.fwAddr = 0; const L = this.dFw || (this.dFw = []); if (L[L.length - 1] !== v) { L.push(v); if (L.length > 8) L.shift(); } if (v === 0x06) this.fwWren = true; else if (v === 0x04) this.fwWren = false; }
+      else if (cmd === 0x03 || cmd === 0x0B) { if (p <= 3) this.fwAddr = (this.fwAddr << 8) | v; else if (cmd === 0x03 || p > 4) out = this.fw[this.fwAddr++ & 0x3FFFF]; }
+      else if (cmd === 0x9F) out = [0, 0x20, 0x40, 0x12][p] ?? 0;
+      else if (cmd === 0x05) out = this.fwWren ? 2 : 0;
+      else if (cmd === 0x0A || cmd === 0x02) { if (p <= 3) this.fwAddr = (this.fwAddr << 8) | v; else if (this.fwWren) this.fw[this.fwAddr++ & 0x3FFFF] = cmd === 0x02 ? this.fw[this.fwAddr & 0x3FFFF] & v : v; }
+      else if (cmd === 0xDB || cmd === 0xD8) { if (p <= 3) { this.fwAddr = (this.fwAddr << 8) | v; if (p === 3 && this.fwWren) { const n = cmd === 0xD8 ? 0x10000 : 0x100, b0 = this.fwAddr & 0x3FFFF & ~(n - 1); this.fw.fill(0xFF, b0, b0 + n); } } }
       this.fwPos = hold ? this.fwPos + 1 : 0;
+      if (!hold && (cmd === 0x0A || cmd === 0x02 || cmd === 0xDB || cmd === 0xD8)) this.fwWren = false;
     } else if (dev === 2) {
       if (this.tscPos === 1) out = (this.tscConv >> 5) & 0xFF; else if (this.tscPos === 2) out = (this.tscConv << 3) & 0xFF;
       if (v & 0x80) {

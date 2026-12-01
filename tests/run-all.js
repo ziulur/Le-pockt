@@ -282,6 +282,9 @@ section('DS firmware', () => {
   const g = new NDS(fx('nds-test.nds')), fw = g.fw;
   let ok = true; for (let b = 0x3FA00; b < 0x3FD00; b += 0x100) if (fw[b + 0xE7] !== 0xFF) ok = false;
   check('firmware: conexões Wi-Fi marcadas como não configuradas', ok, true);
+  const spi = (bytes) => { const out = []; bytes.forEach((b, i) => { g.spicnt = 0x8100 | (i < bytes.length - 1 ? 0x800 : 0); g.spiWrite(b); out.push(g.spidata); }); return out; };
+  check('firmware: ID do chip de flash', spi([0x9F, 0, 0, 0]).slice(1).join(','), '32,64,18');
+  check('firmware: leitura rápida (0x0B) igual à normal', spi([0x0B, 3, 0xFE, 0, 0, 0]).slice(5)[0], spi([0x03, 3, 0xFE, 0, 0]).slice(4)[0]);
   check('firmware: CRC das conexões Wi-Fi não é FFFF', (fw[0x3FAFE] | (fw[0x3FAFF] << 8)) !== 0xFFFF, true);
 });
 section('DS cartucho e save', () => {
