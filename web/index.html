@@ -6149,11 +6149,11 @@ window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; t
 // modo do DS/3DS deitado: 'lado' (lado a lado), 'pilha' (uma em cima da outra), 'uma' (uma tela por vez, grande, com botão ⇅)
 let side = false, single = false, showBottom = false, dsMode = store.get('lep:dsmode') || (store.get('lep:side') === '0' ? 'pilha' : 'lado');
 const landscapeMQ = { get matches() { return innerWidth > innerHeight && innerHeight <= 600; } }; // celular deitado
-let fillOn = store.get('lep:fill') !== '0';
+let fillOn = store.get('lep:fill') === '1'; // padrão: proporção original (sem esticar)
 function layoutLand() { // calcula a escala dos controles, as colunas e o tamanho da tela no celular deitado
   const land = landscapeMQ.matches; document.body.classList.toggle('land', land);
   if (!land) { canvas.style.height = ''; canvas.style.objectFit = ''; canvas.style.aspectRatio = canvas.width + ' / ' + canvas.height; return; }
-  const W = innerWidth, H = innerHeight, sc = Math.max(0.58, Math.min(1, H / 420)), col = Math.round(180 * sc), ar = canvas.width / canvas.height || 1.111;
+  const W = innerWidth, H = innerHeight, sc = Math.max(0.58, Math.min(1, H / 420)), col = Math.round(170 * sc), ar = canvas.width / canvas.height || 1.111;
   const maxW = side ? W - 12 : W - 2 * col - 12, cw = fillOn ? maxW : Math.min(maxW, (H - 4) * ar);
   canvas.style.height = fillOn ? (H - 4) + 'px' : ''; canvas.style.aspectRatio = fillOn ? 'auto' : canvas.width + ' / ' + canvas.height; canvas.style.objectFit = fillOn ? 'fill' : '';
   const b = document.body.style; b.setProperty('--s', sc.toFixed(3)); b.setProperty('--col', col + 'px'); b.setProperty('--cw', Math.floor(cw) + 'px');
