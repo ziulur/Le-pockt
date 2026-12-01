@@ -81,36 +81,37 @@
   body.gba .shoulder { display: flex; }
   .turbo.on { color: var(--accent2); }
 
-  /* paisagem: tela no meio ocupando a altura toda, controles nas laterais, menu discreto no topo */
-  @media (orientation: landscape) and (max-height: 600px) {
-    body { padding-top: 0; padding-bottom: 0; } /* deitado: a barra do topo só cobre os cantos, o meio é do jogo */
-    header { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 0; gap: 6px; opacity: .3; transition: opacity .2s; }
-    header.peek { opacity: 1; }
-    #gameTitle, .logo { display: none; }
-    header .iconbtn { height: 30px; min-width: 34px; padding: 0 9px; font-size: 13px; border-radius: 10px; }
-    #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
-    .bezel { width: auto; height: auto; max-width: none; padding: 0; border-radius: 6px; background: transparent; box-shadow: none; }
-    .bezel canvas { height: auto; max-height: none; border-radius: 6px; width: min(calc(100vw - 380px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 6px) * var(--ar, 1.111))); }
-    #controls { position: absolute; inset: 0; min-height: 0; }
-    .dpad { left: calc(12px + env(safe-area-inset-left)); top: 56%; }
-    .ab { right: calc(6px + env(safe-area-inset-right)); top: 60%; }
-    .shoulder.sl { left: calc(12px + env(safe-area-inset-left)); top: 74px; } .shoulder.sr { right: calc(12px + env(safe-area-inset-right)); top: 74px; }
-    .ss { left: auto; right: calc(16px + env(safe-area-inset-right)); bottom: 8px; transform: none; gap: 8px; flex-direction: row; }
-    .ss .pill { width: 56px; }
-    .turbo { right: auto; left: calc(16px + env(safe-area-inset-left)); top: auto; bottom: 8px; transform: none; }
-    .led { display: none; }
-  }
-
-  /* DS/3DS deitado com telas lado a lado: tela grande, botões por cima e meio transparentes */
-  @media (orientation: landscape) and (max-height: 600px) {
-    body.side .bezel { padding: 4px; border-radius: 10px; background: transparent; box-shadow: none; }
-    body.side .bezel canvas { width: min(calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 16px) * var(--ar, 2.667))); }
-    body.side .dpad, body.side .ab, body.side .shoulder, body.side .ss, body.side .turbo { opacity: .5; }
-    body.side .dpad { top: auto; bottom: 12px; transform: scale(.85); transform-origin: left bottom; }
-    body.side .ab { top: auto; bottom: 30px; transform: rotate(-22deg) scale(.85); transform-origin: right bottom; }
-    body.side .ss { bottom: 6px; right: 50%; transform: translateX(50%); }
-    body.side .turbo { left: 50%; bottom: auto; top: 8px; transform: translateX(-50%); }
-  }
+  /* ===== celular deitado (refeito): 3 colunas — controles à esquerda, tela no meio, controles à direita =====
+     Medidas calculadas em JS (layoutLand): --s escala dos controles, --col largura de cada coluna, --cw largura da tela */
+  body.land { padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
+  body.land .led, body.land #gameTitle, body.land .logo { display: none; }
+  body.land #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+  body.land .bezel { width: auto; height: auto; max-width: none; padding: 0; border-radius: 6px; background: transparent; box-shadow: none; }
+  body.land .bezel canvas, body.land.nds .bezel canvas { width: var(--cw); height: auto; max-width: none; max-height: none; border-radius: 6px; }
+  body.land #controls { position: absolute; inset: 0; min-height: 0; }
+  /* coluna da esquerda: L, menu, direcional, turbo */
+  body.land .shoulder { display: flex; top: 8px; width: calc(84px * var(--s)); height: calc(34px * var(--s)); font-size: calc(15px * var(--s)); }
+  body.land:not(.gba) .shoulder { display: none; }
+  body.land .shoulder.sl { left: calc(var(--col) / 2 - 42px * var(--s) + env(safe-area-inset-left)); }
+  body.land .shoulder.sr { right: calc(var(--col) / 2 - 42px * var(--s) + env(safe-area-inset-right)); left: auto; }
+  body.land header { position: absolute; z-index: 5; padding: 0; gap: 6px; display: flex; top: calc(14px + 36px * var(--s)); left: calc(var(--col) / 2 + env(safe-area-inset-left)); right: auto; transform: translateX(-50%); opacity: .45; transition: opacity .2s; }
+  body.land:not(.gba) header { top: 8px; }
+  body.land header.peek { opacity: 1; }
+  body.land header .iconbtn { height: calc(30px * var(--s)); min-width: calc(34px * var(--s)); padding: 0 8px; font-size: 13px; border-radius: 10px; }
+  body.land .dpad { left: calc(var(--col) / 2 - 75px + env(safe-area-inset-left)); top: 54%; transform: translateY(-50%) scale(var(--s)); transform-origin: center; }
+  body.land .turbo { left: calc(var(--col) / 2 + env(safe-area-inset-left)); right: auto; top: auto; bottom: 8px; transform: translateX(-50%) scale(var(--s)); transform-origin: center bottom; }
+  /* coluna da direita: R, botões em losango (X em cima, Y esquerda, A direita, B embaixo), SELECT/START */
+  body.land .ab { right: calc(var(--col) / 2 - 80px + env(safe-area-inset-right)); top: 54%; width: 160px; height: 160px; transform: translateY(-50%) scale(var(--s)); transform-origin: center; }
+  body.land .ab .btn { width: 58px; height: 58px; margin: 0; font-size: 19px; }
+  body.land .ab .btn span { transform: none; }
+  body.land .btn.x { left: 51px; top: 0; right: auto; } body.land .btn.y { left: 0; top: 51px; }
+  body.land .btn.a { right: 0; left: auto; top: 51px; } body.land .btn.b { left: 51px; top: auto; bottom: 0; }
+  body.land:not(.nds) .ab .btn { width: 68px; height: 68px; font-size: 21px; } /* Game Boy/GBA: só A e B, na diagonal */
+  body.land:not(.nds) .btn.a { right: 0; top: 18px; } body.land:not(.nds) .btn.b { left: 0; top: auto; bottom: 18px; }
+  body.land .ss { left: auto; right: calc(var(--col) / 2 + env(safe-area-inset-right)); bottom: 8px; transform: translateX(50%) scale(var(--s)); transform-origin: center bottom; gap: 8px; flex-direction: row; }
+  body.land .ss .pill { width: 62px; height: 28px; }
+  /* DS/3DS com telas lado a lado: a tela ocupa a largura toda e os controles ficam por cima, transparentes */
+  body.land.side .dpad, body.land.side .ab, body.land.side .shoulder, body.land.side .ss, body.land.side .turbo { opacity: .45; }
 
   /* ----- aparência: temas, analógico e tamanho ----- */
   .btn.a { --bcol: var(--btnA, var(--accent)); --bsh: var(--shA, #9c2350); } .btn.b { --bcol: var(--btnB, var(--accent)); --bsh: var(--shB, #9c2350); }
@@ -666,13 +667,19 @@ window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; t
 // ----- telas lado a lado (DS/3DS deitado) -----
 let side = false, sidePref = store.get('lep:side') !== '0';
 const landscapeMQ = { get matches() { return innerWidth > innerHeight && innerHeight <= 600; } }; // celular deitado
-let lastLand = null; const onTurn = () => { const l = landscapeMQ.matches; if (l !== lastLand) { lastLand = l; configCanvas(); } };
+function layoutLand() { // calcula a escala dos controles, as colunas e o tamanho da tela no celular deitado
+  const land = landscapeMQ.matches; document.body.classList.toggle('land', land); if (!land) return;
+  const W = innerWidth, H = innerHeight, sc = Math.max(0.58, Math.min(1, H / 420)), col = Math.round(190 * sc), ar = canvas.width / canvas.height || 1.111;
+  const cw = side ? Math.min(W - 12, (H - 4) * ar) : Math.min(W - 2 * col - 12, (H - 4) * ar);
+  const b = document.body.style; b.setProperty('--s', sc.toFixed(3)); b.setProperty('--col', col + 'px'); b.setProperty('--cw', Math.floor(cw) + 'px');
+}
+let lastLand = null; const onTurn = () => { const l = landscapeMQ.matches; if (l !== lastLand) { lastLand = l; configCanvas(); } layoutLand(); };
 addEventListener('resize', onTurn); addEventListener('orientationchange', () => setTimeout(onTurn, 250));
 function configCanvas() {
   if (!gb) return;
   if (gb2) { // dois Game Boys lado a lado
     side = false; canvas.width = 320; canvas.height = 144; canvas.style.aspectRatio = '320 / 144'; canvas.style.setProperty('--ar', String(320 / 144));
-    img = ctx2d.createImageData(320, 144); img32 = new Uint32Array(img.data.buffer); document.body.classList.remove('side'); blitDual(); ctx2d.putImageData(img, 0, 0); return;
+    img = ctx2d.createImageData(320, 144); img32 = new Uint32Array(img.data.buffer); document.body.classList.remove('side'); blitDual(); ctx2d.putImageData(img, 0, 0); layoutLand(); return;
   }
   side = sidePref && (gb.sys === 'nds' || gb.sys === '3ds') && landscapeMQ.matches;
   const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, hh = gb.height / 2;
@@ -681,6 +688,7 @@ function configCanvas() {
   img = ctx2d.createImageData(W, H); img32 = new Uint32Array(img.data.buffer);
   document.body.classList.toggle('side', side);
   if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0);
+  layoutLand();
 }
 function blitSide() {
   const o = gb.out, w = gb.width, hh = gb.height / 2, d3 = gb.sys === '3ds', topW = d3 ? 400 : w, botW = d3 ? 320 : w, bx = d3 ? 40 : 0, W = topW + botW;
@@ -688,7 +696,7 @@ function blitSide() {
 }
 function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + (sidePref ? 'telas lado a lado' : 'uma em cima da outra'); }
 $('mSide').onclick = () => { sidePref = !sidePref; store.set('lep:side', sidePref ? '1' : '0'); updSide(); configCanvas(); };
-updSide();
+updSide(); layoutLand();
 // ----- aparência -----
 const THEMES = [['le', 'LE'], ['arcoiris', 'Arco-íris'], ['neon', 'Neon'], ['oceano', 'Oceano'], ['por-do-sol', 'Pôr do sol'], ['gameboy', 'Game Boy'], ['classico', 'Clássico']];
 let themeIdx = Math.max(0, THEMES.findIndex((t) => t[0] === store.get('lep:theme')));
