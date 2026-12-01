@@ -68,7 +68,12 @@ class NDS {
       `3D polis ${this.dPolys} trocas ${this.dSwaps} dma3d ${this.dDma7}\n3Dq cmds ${this.d3s ? this.d3s.cmd : 0} begin ${this.d3s ? this.d3s.beg : 0} vtx ${this.d3s ? this.d3s.vtx : 0} costas ${this.d3s ? this.d3s.cull : 0} fora ${this.d3s ? this.d3s.clip : 0}\n3Dv fora ${this.d3s && this.d3s.out ? this.d3s.out : '-'} | dentro ${this.d3s && this.d3s.inn ? this.d3s.inn : '-'}\n3Df proj ${this.d3s && this.d3s.outP || '-'} | pos ${this.d3s && this.d3s.outM || '-'}\n3Dp ${this.d3s && this.d3s.poly || '-'}\n3Dl ${this.d3s && this.d3s.list || '-'}\nPIX ${this.pixDiag()}\n3Dt ${this.d3s && this.d3s.pal || '-'} | escritas LCDC ${this.dLcdc} | trocas VRAM ${this.dRemap}\nPROJ ${this.g ? Array.from(this.g.proj, (x) => x.toFixed(2)).join(' ') : ''}\nPOS ${this.g ? Array.from(this.g.pos, (x) => x.toFixed(2)).join(' ') : ''} sp ${this.g ? this.g.sp : 0}\nIRQ9 ${[...this.dIrq].map((v, i) => v ? i + ':' + v : '').filter(Boolean).join(' ')} ctl ${h(io[0][0x60 >> 2], 4)} irq ${g.irq}`,
       `IPC sync ${this.ipcOut[0]}/${this.ipcOut[1]} fifo ${this.fifo[0].n}/${this.fifo[1].n} cnt ${h(this.fcnt[0], 4)}/${h(this.fcnt[1], 4)} err ${this.ferr[0]}/${this.ferr[1]}`,
       `CARD ctl ${h(this.romctrl)} cmd ${h(io[this.cardC][0x1A8 >> 2])} leituras ${this.dCard}`,
-      `WIFI acessos ${this.dWifi || 0}`,
+      `WIFI acessos ${this.dWifi || 0} · SPI7 energia ${this.dSpi ? this.dSpi[0] : 0} firmware ${this.dSpi ? this.dSpi[1] : 0} toque ${this.dSpi ? this.dSpi[2] : 0}`,
+      `FIFO 9→7 ${this.dFifo ? this.dFifo[0].map((x) => h(x)).join(' ') : '-'}`,
+      `FIFO 7→9 ${this.dFifo ? this.dFifo[1].map((x) => h(x)).join(' ') : '-'}`,
+      `R7 ${Array.from(this.cpu[1].r.slice(0, 8), x => h(x)).join(' ')}`,
+      `COD7 ${((a0) => { const o = []; for (let a = a0; a < a0 + 32; a += 2) o.push(h(this.r16(1, a >>> 0), 4)); return h(a0) + ': ' + o.join(' '); })(((this.cpu[1].r[15] & ~1) - 0x14) >>> 0)}`,
+      `ESPERA9 ${(() => { const pc = (this.cpu[0].r[15] & ~3) >>> 0; for (let a = pc - 4; a >= pc - 40; a -= 4) { const op = this.r32(0, a >>> 0) >>> 0; if ((op & 0xFFFF0000) === 0xE59F0000) { const p = (a + 8 + (op & 0xFFF)) >>> 0, v = this.r32(0, p) >>> 0; return h(a) + ' lê [' + h(v) + '] = ' + h(this.r32(0, v) >>> 0); } } return '-'; })()}`,
       `SAVE end ${this.svAddrLen} tam ${this.saveData.length} usado ${this.saveUsed ? 1 : 0} ir ${this.irCart ? 1 : 0} cmds ${this.dSv.map(x => h(x, 2)).join(' ')}`,
       `SWI9 ${[...this.dSwi[0]].map(x => h(x, 2)).join(' ')} | SWI7 ${[...this.dSwi[1]].map(x => h(x, 2)).join(' ')}`,
       `R9 ${Array.from(this.cpu[0].r.slice(0, 8), x => h(x)).join(' ')}`,
@@ -318,7 +323,7 @@ class NDS {
       case 0x188: if (this.fcnt[c] & 0x8000) {
         const s = this.fifo[c];
         if (s.n === 16) { this.ferr[c] = 1; return; }
-        s.buf[(s.rd + s.n) & 15] = nv; s.n++;
+        s.buf[(s.rd + s.n) & 15] = nv; s.n++; const lg = this.dFifo || (this.dFifo = [[], []]); lg[c].push(nv); if (lg[c].length > 6) lg[c].shift();
         if (s.n === 1 && (this.fcnt[1 - c] & 0x400)) this.raise(1 - c, 1 << 18);
       } return;
       case 0x1A0: if (m & 0xFFFF) this.auxspicnt = nv & 0xE043; if (m & 0xFF0000) this.auxSpiWrite((nv >>> 16) & 0xFF); return;
@@ -463,6 +468,7 @@ class NDS {
   // ----- SPI do ARM7: firmware, tela de toque -----
   spiWrite(v) {
     const dev = (this.spicnt >> 8) & 3, hold = this.spicnt & 0x800; let out = 0;
+    (this.dSpi || (this.dSpi = [0, 0, 0, 0]))[dev]++;
     if (dev === 1) {
       if (this.fwPos === 0) { this.fwCmd = v; this.fwAddr = 0; }
       else if (this.fwCmd === 3) { if (this.fwPos <= 3) this.fwAddr = (this.fwAddr << 8) | v; else out = this.fw[this.fwAddr++ & 0x3FFFF]; }
