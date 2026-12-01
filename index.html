@@ -88,13 +88,14 @@
 
   /* paisagem: tela no meio ocupando a altura toda, controles nas laterais, menu discreto no topo */
   @media (orientation: landscape) and (max-height: 600px) {
-    header { position: absolute; top: calc(4px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 5; padding: 0; gap: 6px; opacity: .3; transition: opacity .2s; }
+    body { padding-top: 0; padding-bottom: 0; } /* deitado: a barra do topo só cobre os cantos, o meio é do jogo */
+    header { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); z-index: 5; padding: 0; gap: 6px; opacity: .3; transition: opacity .2s; }
     header.peek { opacity: 1; }
     #gameTitle, .logo { display: none; }
     header .iconbtn { height: 30px; min-width: 34px; padding: 0 9px; font-size: 13px; border-radius: 10px; }
     #stage { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
     .bezel { width: auto; height: auto; max-width: none; padding: 0; border-radius: 6px; background: transparent; box-shadow: none; }
-    .bezel canvas { height: auto; max-height: none; border-radius: 6px; width: min(calc(100vw - 380px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 4px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--ar, 1.111))); }
+    .bezel canvas { height: auto; max-height: none; border-radius: 6px; width: min(calc(100vw - 380px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 6px) * var(--ar, 1.111))); }
     #controls { position: absolute; inset: 0; min-height: 0; }
     .dpad { left: calc(12px + env(safe-area-inset-left)); top: 56%; }
     .ab { right: calc(6px + env(safe-area-inset-right)); top: 60%; }
