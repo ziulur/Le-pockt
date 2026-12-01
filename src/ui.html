@@ -97,6 +97,7 @@
   body.land header { position: absolute; z-index: 5; padding: 0; gap: 6px; display: flex; top: calc(14px + 36px * var(--s)); left: calc(var(--col) / 2 + env(safe-area-inset-left)); right: auto; transform: translateX(-50%); opacity: .45; transition: opacity .2s; }
   body.land:not(.gba) header { top: 8px; }
   body.land header.peek { opacity: 1; }
+  #btnSwap { opacity: 1; } #btnSwap.on { background: var(--accent); color: #fff; }
   body.land header .iconbtn { height: calc(30px * var(--s)); min-width: calc(34px * var(--s)); padding: 0 8px; font-size: 13px; border-radius: 10px; }
   body.land .dpad { left: calc(var(--col) / 2 - 75px + env(safe-area-inset-left)); top: 54%; transform: translateY(-50%) scale(var(--s)); transform-origin: center; }
   body.land .turbo { left: calc(var(--col) / 2 + env(safe-area-inset-left)); right: auto; top: auto; bottom: 8px; transform: translateX(-50%) scale(var(--s)); transform-origin: center bottom; }
@@ -169,6 +170,7 @@
 <header>
   <div class="logo">LE<span>Pocket</span></div>
   <div id="gameTitle">Nenhum jogo carregado</div>
+  <button class="iconbtn" id="btnSwap" aria-label="Trocar tela" title="Trocar entre a tela de cima e a de toque" style="display:none">⇅</button>
   <button class="iconbtn" id="btnP2" aria-label="Trocar jogador" style="display:none;width:auto;padding:0 10px">🎮 1</button>
   <button class="iconbtn" id="btnPause" aria-label="Pausar">❚❚</button>
   <button class="iconbtn" id="btnMenu" aria-label="Menu">☰</button>
@@ -243,7 +245,7 @@
         <button id="mStick">🕹️ Direcional: setas</button>
         <button id="mBig">🔍 Botões: normais</button>
         <button class="wide" id="mFill">📐 Tela deitado: tamanho original<small>Esticar preenche todo o espaço entre os controles</small></button>
-        <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Na horizontal as duas telas ficam maiores, com os botões por cima</small></button>
+        <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Lado a lado, uma em cima da outra, ou uma tela por vez bem grande (botão ⇅ troca)</small></button>
       </div>
       <h3>Cores dos jogos de Game Boy clássico</h3>
       <div class="seg" id="palSeg">
@@ -589,7 +591,7 @@ function loop(now) {
   slow = gb.sys === 'nds' && msAvg > 14;
   if (now - fpsT > 1000) { emuFps = emuFrames * 1000 / (now - fpsT); emuFrames = 0; fpsT = now; }
   if (acc > FRAME_MS * 3) acc = 0;
-  if (n) { if (gb2) blitDual(); else if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
+  if (n) { if (gb2) blitDual(); else if (side) blitSide(); else if (single) blitSingle(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
 }
 requestAnimationFrame(loop);
 
@@ -666,7 +668,8 @@ window.addEventListener('mousemove', (e) => { if (mouseDown) { touchKeys = keysF
 window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; touchKeys = 0; applyKeys(); } });
 // tela de toque do DS (metade de baixo da imagem)
 // ----- telas lado a lado (DS/3DS deitado) -----
-let side = false, sidePref = store.get('lep:side') !== '0';
+// modo do DS/3DS deitado: 'lado' (lado a lado), 'pilha' (uma em cima da outra), 'uma' (uma tela por vez, grande, com botão ⇅)
+let side = false, single = false, showBottom = false, dsMode = store.get('lep:dsmode') || (store.get('lep:side') === '0' ? 'pilha' : 'lado');
 const landscapeMQ = { get matches() { return innerWidth > innerHeight && innerHeight <= 600; } }; // celular deitado
 let fillOn = store.get('lep:fill') !== '0';
 function layoutLand() { // calcula a escala dos controles, as colunas e o tamanho da tela no celular deitado
@@ -685,21 +688,28 @@ function configCanvas() {
     side = false; canvas.width = 320; canvas.height = 144; canvas.style.aspectRatio = '320 / 144'; canvas.style.setProperty('--ar', String(320 / 144));
     img = ctx2d.createImageData(320, 144); img32 = new Uint32Array(img.data.buffer); document.body.classList.remove('side'); blitDual(); ctx2d.putImageData(img, 0, 0); layoutLand(); return;
   }
-  side = sidePref && (gb.sys === 'nds' || gb.sys === '3ds') && landscapeMQ.matches;
+  const dual = (gb.sys === 'nds' || gb.sys === '3ds') && landscapeMQ.matches;
+  side = dual && dsMode === 'lado'; single = dual && dsMode === 'uma';
+  $('btnSwap').style.display = single ? '' : 'none';
   const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, hh = gb.height / 2;
-  const W = side ? topW + botW : gb.width, H = side ? hh : gb.height;
+  const W = side ? topW + botW : single ? (showBottom ? botW : topW) : gb.width, H = side || single ? hh : gb.height;
   canvas.width = W; canvas.height = H; canvas.style.aspectRatio = W + ' / ' + H; canvas.style.setProperty('--ar', String(W / H));
   img = ctx2d.createImageData(W, H); img32 = new Uint32Array(img.data.buffer);
   document.body.classList.toggle('side', side);
-  if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0);
+  if (side) blitSide(); else if (single) blitSingle(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0);
   layoutLand();
+}
+function blitSingle() {
+  const o = gb.out, w = gb.width, hh = gb.height / 2, d3 = gb.sys === '3ds', W = canvas.width, x0 = showBottom && d3 ? 40 : 0, y0 = showBottom ? hh : 0;
+  for (let y = 0; y < hh; y++) img32.set(o.subarray((y + y0) * w + x0, (y + y0) * w + x0 + W), y * W);
 }
 function blitSide() {
   const o = gb.out, w = gb.width, hh = gb.height / 2, d3 = gb.sys === '3ds', topW = d3 ? 400 : w, botW = d3 ? 320 : w, bx = d3 ? 40 : 0, W = topW + botW;
   for (let y = 0; y < hh; y++) { img32.set(o.subarray(y * w, y * w + topW), y * W); img32.set(o.subarray((y + hh) * w + bx, (y + hh) * w + bx + botW), y * W + topW); }
 }
-function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + (sidePref ? 'telas lado a lado' : 'uma em cima da outra'); }
-$('mSide').onclick = () => { sidePref = !sidePref; store.set('lep:side', sidePref ? '1' : '0'); updSide(); configCanvas(); };
+function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + ({ lado: 'telas lado a lado', pilha: 'uma em cima da outra', uma: 'uma tela por vez (grande)' })[dsMode]; }
+$('mSide').onclick = () => { dsMode = dsMode === 'lado' ? 'pilha' : dsMode === 'pilha' ? 'uma' : 'lado'; store.set('lep:dsmode', dsMode); updSide(); configCanvas(); };
+$('btnSwap').onclick = () => { showBottom = !showBottom; $('btnSwap').classList.toggle('on', showBottom); configCanvas(); };
 updSide(); layoutLand();
 function updFill() { $('mFill').firstChild.textContent = '📐 Tela deitado: ' + (fillOn ? 'esticar para preencher' : 'tamanho original'); }
 $('mFill').onclick = () => { fillOn = !fillOn; store.set('lep:fill', fillOn ? '1' : '0'); updFill(); layoutLand(); };
@@ -726,6 +736,12 @@ function canvasXY(t, W, H) { // toque -> pixel do jogo (com a imagem esticada ou
 function penAt(t, down) {
   if (!gb || (gb.sys !== 'nds' && gb.sys !== '3ds')) return;
   if (!down) { gb.touch(0, 0, false); return; }
+  if (single) { // uma tela por vez: só toca quando a tela de toque está aparecendo
+    if (!showBottom) return;
+    const bw = gb.sys === '3ds' ? 320 : gb.width, bh = gb.height / 2, p = canvasXY(t, bw, bh);
+    if (p[0] >= 0 && p[0] < bw && p[1] >= 0 && p[1] < bh) gb.touch(p[0], p[1], true);
+    return;
+  }
   if (side) { // tela de baixo à direita
     const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, H = gb.height / 2, W = topW + botW, p = canvasXY(t, W, H);
     const x = p[0] - topW, y = p[1];
