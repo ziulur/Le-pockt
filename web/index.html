@@ -275,9 +275,10 @@
     <div class="page" data-page="ajuda">
       <div class="pagehead"><button class="back">‹ Voltar</button><b>🛠️ Ajuda e diagnóstico</b></div>
       <div class="grid">
-        <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou — mande um print disso</small></button>
+        <button class="wide" id="mHelp">📸 Pedir ajuda<small>Tira o print do jogo, junta o diagnóstico e o possível erro, e abre para enviar</small></button>
+        <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou (só para ver)</small></button>
       </div>
-      <p class="note">Sem som? Confira se a chave de silencioso do iPhone está desligada.<br><br>Jogo travado ou com imagem errada? Abra o Diagnóstico nessa hora e mande um print.<br><br>Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
+      <p class="note">Sem som? Confira se a chave de silencioso do iPhone está desligada.<br><br>Jogo travado ou com imagem errada? Toque em “📸 Pedir ajuda” nessa hora: sai uma imagem com o jogo, o sinal do problema e o diagnóstico, pronta para mandar no Claude, WhatsApp ou e-mail.<br><br>Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
     </div>
 
     <div class="row" style="margin-top:14px"><button id="mClose" style="width:100%;text-align:center">Fechar</button></div>
@@ -299,7 +300,7 @@
   <p class="note">Como usar: dentro do jogo, coloque o Pokémon numa caixa do PC e <b>salve o jogo</b>. Depois abra o banco. Ao terminar, o jogo reinicia para ler o save novo. Antes de qualquer mudança, uma cópia do save fica guardada.</p>
   <button class="primary" id="bankClose" style="margin-top:12px;width:100%">Fechar</button>
 </div>
-<div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagClose" style="margin-top:12px;width:100%">Fechar</button></div>
+<div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagHelp" style="margin-top:12px;width:100%">📸 Enviar print com diagnóstico</button><button id="diagClose" style="margin-top:8px;width:100%">Fechar</button></div>
 <div id="toast"></div>
 <input type="file" id="fileRom">
 <input type="file" id="fileSav">
@@ -6285,6 +6286,66 @@ function showDiag() {
   upd(); clearInterval(diagTimer); diagTimer = setInterval(upd, 500);
 }
 $('mDiag').onclick = showDiag;
+// ---------- Pedir ajuda: print + sinal do problema + diagnóstico, numa imagem só ----------
+const errLog = [];
+const logErr = (m) => { m = String(m || '').slice(0, 300); if (m && !errLog.includes(m)) { errLog.push(m); if (errLog.length > 6) errLog.shift(); } };
+window.addEventListener('error', (e) => logErr((e.message || 'erro') + (e.filename ? ' @' + String(e.filename).split('/').pop() + ':' + e.lineno : '')));
+window.addEventListener('unhandledrejection', (e) => logErr('promessa: ' + ((e.reason && (e.reason.message || e.reason)) || '?')));
+{ const ce = console.error; console.error = (...a) => { logErr(a.map(x => (x && x.message) || String(x)).join(' ')); ce.apply(console, a); }; }
+function diagHeader() { return 'LE Pocket · ' + gb.sys.toUpperCase() + ' · ' + gb.title + '\n' + msAvg.toFixed(1) + ' ms por quadro · velocidade ' + Math.round(emuFps / 59.7 * 100) + '%' + (slow ? ' · pulando quadros' : '') + (turbo ? ' · TURBO' : '') + (paused ? ' · PAUSADO' : ''); }
+function screenColors() { // quantas cores diferentes há na imagem (1 = tela toda de uma cor)
+  try { const d = ctx2d.getImageData(0, 0, canvas.width, canvas.height).data, seen = new Set(); for (let i = 0; i < d.length && seen.size < 4; i += 4 * 37) seen.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return [seen.size, d[0], d[1], d[2]]; } catch (e) { return [9]; }
+}
+function helpSignals(dg) { // o "sinal": palpites automáticos do que pode estar errado
+  const out = [];
+  errLog.forEach(m => out.push('⚠️ Erro do emulador: ' + m));
+  const [n, r, g, b] = screenColors();
+  if (n === 1) out.push('🟥 Tela toda de uma cor só (' + (r > 200 && g > 200 && b > 200 ? 'branca' : r < 30 && g < 30 && b < 30 ? 'preta' : 'rgb ' + r + ',' + g + ',' + b) + ') — o jogo pode não ter desenhado nada');
+  if (!paused && emuFps < 5) out.push('🧊 O jogo quase não está avançando (' + emuFps.toFixed(1) + ' quadros/s) — parece congelado');
+  else if (!paused && !turbo && msAvg > 16.7) out.push('🐢 Lento: ' + msAvg.toFixed(1) + ' ms por quadro (precisa ficar abaixo de 16)');
+  if (gb.sys === 'nds') {
+    const a9 = /ARM9[^\n]*\n\s*modo[^\n]*PARADO[^\n]*\n\s*IME (\d) IE ([0-9A-F]+) IF ([0-9A-F]+)/.exec(dg), a7 = /ARM7[^\n]*\n\s*modo[^\n]*PARADO[^\n]*\n\s*IME (\d) IE ([0-9A-F]+) IF ([0-9A-F]+)/.exec(dg);
+    const stuck = (m) => m && (parseInt(m[2], 16) & parseInt(m[3], 16)) === 0;
+    if (stuck(a9) && stuck(a7)) out.push('⏳ Os dois processadores estão parados esperando um aviso (interrupção) que não chega');
+    const w = /WIFI acessos (\d+)/.exec(dg); if (w && +w[1] > 0) out.push('📶 O jogo está tentando usar o Wi-Fi (' + w[1] + ' acessos)');
+  }
+  if (!out.length) out.push('✅ Nenhum sinal óbvio de erro — descreva o que aconteceu ao enviar');
+  return out;
+}
+function wrapLines(c, text, maxW) { const res = []; for (const raw of text.split('\n')) { if (!raw) { res.push(''); continue; } let line = ''; for (const ch of raw) { if (c.measureText(line + ch).width > maxW) { res.push(line); line = ch; } else line += ch; } res.push(line); } return res; }
+async function askHelp() {
+  if (!gb) return toast('Abra um jogo primeiro');
+  closeSheet();
+  const dg = gb.diag ? gb.diag() : 'Sem detalhes para este console.', head = diagHeader(), sig = helpSignals(dg);
+  const extra = 'Aparelho: ' + navigator.userAgent.replace(/^Mozilla\/5.0 /, '').slice(0, 140) + '\nTela: ' + innerWidth + 'x' + innerHeight + (landscapeMQ.matches ? ' deitado' : ' em pé') + (gb.sys === 'nds' || gb.sys === '3ds' ? ' · modo DS ' + dsMode : '') + ' · ' + new Date().toLocaleString('pt-BR');
+  // monta a imagem: print do jogo em cima, sinal e diagnóstico embaixo
+  const W = 900, pad = 24, c = document.createElement('canvas').getContext('2d');
+  const sc = Math.max(1, Math.floor(Math.min((W - 2 * pad) / canvas.width, 520 / canvas.height))), gw = canvas.width * sc, gh = canvas.height * sc;
+  c.font = '15px ui-monospace,Menlo,monospace'; const dLines = wrapLines(c, dg + '\n\n' + extra, W - 2 * pad);
+  c.font = 'bold 19px system-ui,sans-serif'; const sLines = sig.flatMap(x => wrapLines(c, x, W - 2 * pad));
+  const H = pad + 24 + 70 + gh + 20 + 30 + sLines.length * 27 + 20 + 30 + dLines.length * 20 + pad + 10;
+  c.canvas.width = W; c.canvas.height = H;
+  c.fillStyle = '#121118'; c.fillRect(0, 0, W, H);
+  let y = pad + 24; c.fillStyle = '#ff5c8a'; c.font = 'bold 24px system-ui,sans-serif'; c.fillText('LE Pocket · pedido de ajuda', pad, y);
+  y += 30; c.fillStyle = '#c9c6d6'; c.font = '16px system-ui,sans-serif'; head.split('\n').forEach((l, i) => c.fillText(l, pad, y + i * 22)); y += 40;
+  c.imageSmoothingEnabled = false; c.drawImage(canvas, (W - gw) / 2, y, gw, gh); c.strokeStyle = '#3a3747'; c.strokeRect((W - gw) / 2 - .5, y - .5, gw + 1, gh + 1); y += gh + 20;
+  c.fillStyle = '#ffd166'; c.font = 'bold 20px system-ui,sans-serif'; y += 22; c.fillText('Sinal (possível problema)', pad, y); y += 8;
+  c.fillStyle = '#ffffff'; c.font = 'bold 19px system-ui,sans-serif'; sLines.forEach(l => { y += 27; c.fillText(l, pad, y); }); y += 20;
+  c.fillStyle = '#7ee0b0'; c.font = 'bold 20px system-ui,sans-serif'; y += 22; c.fillText('Diagnóstico', pad, y); y += 6;
+  c.fillStyle = '#d8f5e6'; c.font = '15px ui-monospace,Menlo,monospace'; dLines.forEach(l => { y += 20; c.fillText(l, pad, y); });
+  const blob = await new Promise(r => c.canvas.toBlob(r, 'image/png'));
+  const name = 'ajuda-' + String(gb.title || 'jogo').replace(/[^\w-]+/g, '_') + '-' + Date.now().toString(36) + '.png';
+  const text = 'Ajuda LE Pocket — ' + gb.sys.toUpperCase() + ' · ' + gb.title + '\nO que aconteceu: (escreva aqui)\n\nSinal:\n' + sig.join('\n') + '\n\n' + head + '\n\n' + dg + '\n\n' + extra;
+  const file = new File([blob], name, { type: 'image/png' });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text, title: 'Ajuda LE Pocket' }); return; }
+  } catch (e) { if (e && e.name === 'AbortError') return; }
+  // sem compartilhar: baixa a imagem e copia o texto
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  try { await navigator.clipboard.writeText(text); toast('Imagem salva e texto copiado — cole na conversa'); } catch (e) { toast('Imagem salva — envie na conversa'); }
+}
+$('mHelp').onclick = askHelp;
+$('diagHelp').onclick = () => { $('diag').style.display = 'none'; clearInterval(diagTimer); askHelp(); };
 // ---------- Banco de Pokémon ----------
 const bankGet = () => { try { return JSON.parse(store.get('lep:bank') || '[]'); } catch (e) { return []; } };
 const bankSet = (l) => store.set('lep:bank', JSON.stringify(l));
