@@ -160,6 +160,7 @@
 <header>
   <div class="logo">LE<span>Pocket</span></div>
   <div id="gameTitle">Nenhum jogo carregado</div>
+  <button class="iconbtn" id="btnP2" aria-label="Trocar jogador" style="display:none;width:auto;padding:0 10px">🎮 1</button>
   <button class="iconbtn" id="btnPause" aria-label="Pausar">❚❚</button>
   <button class="iconbtn" id="btnMenu" aria-label="Menu">☰</button>
 </header>
@@ -210,6 +211,8 @@
       <button id="mStick">🕹️ Direcional: setas</button>
       <button id="mBig">🔍 Botões: normais</button>
       <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Na horizontal as duas telas ficam maiores, com os botões por cima</small></button>
+      <button class="wide" id="mLink">🔗 Troca com cabo (2 jogos)<small>Game Boy / Color: liga dois jogos da biblioteca, como o cabo de verdade</small></button>
+      <button class="wide" id="mBank">📦 Banco de Pokémon<small>Guarda Pokémon do PC do jogo e passa para outra versão</small></button>
       <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou — mande um print disso</small></button>
     </div>
     <div id="installBox" style="display:none">
@@ -234,6 +237,22 @@
     Se não sair som, confira se a chave de silencioso do iPhone está desligada. Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
     <div class="row" style="margin-top:14px"><button id="mClose" style="width:100%;text-align:center">Fechar</button></div>
   </div>
+</div>
+<div id="pick2" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
+  <h2 style="margin:4px 0 2px;font-size:20px">🔗 Troca com cabo</h2>
+  <p class="note">Escolha o segundo jogo (Game Boy ou Game Boy Color, da sua biblioteca). Os dois rodam lado a lado ligados pelo cabo. Use o botão 🎮 no topo para escolher qual jogo você controla. Nos dois jogos, vá ao Centro Pokémon e fale com a moça do cabo (2º andar).</p>
+  <div id="pick2List"></div>
+  <button class="primary" id="pick2Close" style="margin-top:12px;width:100%">Cancelar</button>
+</div>
+<div id="bank" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
+  <h2 style="margin:4px 0 2px;font-size:20px">📦 Banco de Pokémon</h2>
+  <p class="note" id="bankInfo"></p>
+  <h3 style="margin:14px 2px 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">No PC deste jogo</h3>
+  <div id="bankGame"></div>
+  <h3 style="margin:16px 2px 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">No banco</h3>
+  <div id="bankList"></div>
+  <p class="note">Como usar: dentro do jogo, coloque o Pokémon numa caixa do PC e <b>salve o jogo</b>. Depois abra o banco. Ao terminar, o jogo reinicia para ler o save novo. Antes de qualquer mudança, uma cópia do save fica guardada.</p>
+  <button class="primary" id="bankClose" style="margin-top:12px;width:100%">Fechar</button>
 </div>
 <div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagClose" style="margin-top:12px;width:100%">Fechar</button></div>
 <div id="toast"></div>
@@ -619,7 +638,7 @@ class GB {
     this.vbank = 0; this.wbank = 1; this.double = false; this.key1 = 0;
     this.bcps = 0; this.ocps = 0;
     this.hdmaSrc = 0; this.hdmaDst = 0; this.hdmaLen = 0; this.hdmaActive = false;
-    this.sb = 0; this.sc = 0;
+    this.sb = 0; this.sc = 0; this.serialT = 0;
     this.frameReady = false;
     this.cycles = 0;
     const ap = this.apu;
@@ -707,7 +726,9 @@ class GB {
     switch (a) {
       case 0xFF00: this.joySel = v & 0x30; return;
       case 0xFF01: this.sb = v; return;
-      case 0xFF02: this.sc = v & 0x83; if ((v & 0x81) === 0x81) { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } return;
+      case 0xFF02: this.sc = v & 0x83;
+        if ((v & 0x81) === 0x81) { if (this.link) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
+        return;
       case 0xFF04: {
         const bit = [9, 3, 5, 7][this.tac & 3];
         if ((this.tac & 4) && (this.divc >> bit & 1)) this.incTima();
@@ -905,14 +926,28 @@ class GB {
     this.frameReady = false;
     let guard = 0;
     const lim = 70224 * (this.double ? 2 : 1) * 2;
-    while (!this.frameReady && guard < lim) {
-      const c = this.step();
-      guard += c;
-      this.timerTick(c);
-      const pc = this.double ? c >> 1 : c;
-      this.ppuTick(pc);
-      this.apu.tick(pc);
-    }
+    while (!this.frameReady && guard < lim) guard += this.tick1();
+  }
+  tick1() {
+    const c = this.step();
+    this.timerTick(c);
+    const pc = this.double ? c >> 1 : c;
+    this.ppuTick(pc);
+    this.apu.tick(pc);
+    if (this.serialT > 0 && (this.serialT -= c) <= 0) this.serialDone();
+    return c;
+  }
+  // cabo de link: no fim dos 8 bits os dois Game Boys trocam o byte e os dois recebem a interrupção
+  serialDone() {
+    this.serialT = 0; const o = this.link, mine = this.sb;
+    this.sb = o ? o.sb : 0xFF; this.sc &= 0x7F; this.if_ |= 8;
+    if (o) { o.sb = mine; o.sc &= 0x7F; o.if_ |= 8; }
+  }
+  // roda um pedaço (em ciclos) — usado para rodar dois Game Boys ligados quase ao mesmo tempo
+  runCycles(n) { let used = 0; while (used < n && !this.frameReady) used += this.tick1(); return this.frameReady; }
+  static runLinked(a, b) {
+    a.frameReady = false; b.frameReady = false; let guard = 0;
+    while ((!a.frameReady || !b.frameReady) && guard++ < 4000) { if (!a.frameReady) a.runCycles(256); if (!b.frameReady) b.runCycles(256); }
   }
   timerTick(c) {
     const tac = this.tac;
@@ -5584,6 +5619,127 @@ function n3dsGpuInstall(N3DS) {
 }
 if (typeof module !== 'undefined') module.exports = n3dsGpuInstall; else n3dsGpuInstall(N3DS);
 
+// ===== Banco de Pokémon: lê e grava Pokémon nas caixas do PC dentro do save =====
+// 3ª geração (Ruby, Sapphire, Emerald, FireRed, LeafGreen) e 4ª geração (Diamond, Pearl, Platinum, HeartGold, SoulSilver).
+// Segurança: só mexe num save cujas assinaturas (checksums) conferem com o formato esperado; se não conferir, não altera nada.
+const PKBank = (() => {
+  const ORD = ['GAEM', 'GAME', 'GEAM', 'GEMA', 'GMAE', 'GMEA', 'AGEM', 'AGME', 'AEGM', 'AEMG', 'AMGE', 'AMEG', 'EGAM', 'EGMA', 'EAGM', 'EAMG', 'EMGA', 'EMAG', 'MGAE', 'MGEA', 'MAGE', 'MAEG', 'MEGA', 'MEAG'];
+  const u16 = (d, o) => d[o] | (d[o + 1] << 8), u32 = (d, o) => (d[o] | (d[o + 1] << 8) | (d[o + 2] << 16) | (d[o + 3] << 24)) >>> 0;
+  const w16 = (d, o, v) => { d[o] = v & 255; d[o + 1] = (v >>> 8) & 255; }, w32 = (d, o, v) => { d[o] = v & 255; d[o + 1] = (v >>> 8) & 255; d[o + 2] = (v >>> 16) & 255; d[o + 3] = (v >>> 24) & 255; };
+  const empty = (d, o, n) => { for (let i = 0; i < n; i++) if (d[o + i]) return false; return true; };
+
+  // ---------- 3ª geração ----------
+  const G3_SIZES = [3884, 3968, 3968, 3968, 3848, 3968, 3968, 3968, 3968, 3968, 3968, 3968, 3968, 2000];
+  const g3sum = (d, o, n) => { let s = 0; for (let i = 0; i < n; i += 4) s = (s + u32(d, o + i)) >>> 0; return ((s >>> 16) + (s & 0xFFFF)) & 0xFFFF; };
+  function g3slot(sav) { // escolhe o bloco ativo (A ou B) e confere as 14 seções
+    let best = null;
+    for (const base of [0, 0xE000]) {
+      const map = new Array(14).fill(-1); let idx = -1, ok = true;
+      for (let s = 0; s < 14; s++) {
+        const o = base + s * 0x1000;
+        if (o + 0x1000 > sav.length || u32(sav, o + 0xFF8) !== 0x08012025) { ok = false; break; }
+        const id = u16(sav, o + 0xFF4); if (id > 13 || map[id] >= 0) { ok = false; break; }
+        if (u16(sav, o + 0xFF6) !== g3sum(sav, o, G3_SIZES[id])) { ok = false; break; }
+        map[id] = o; idx = u32(sav, o + 0xFFC);
+      }
+      if (ok && (!best || idx > best.idx)) best = { base, map, idx };
+    }
+    return best;
+  }
+  function g3pc(sav, slot) { // junta as seções 5..13 (caixas do PC)
+    const pc = new Uint8Array(33744); let p = 0;
+    for (let id = 5; id <= 13; id++) { pc.set(sav.subarray(slot.map[id], slot.map[id] + G3_SIZES[id]), p); p += G3_SIZES[id]; }
+    return pc;
+  }
+  function g3store(sav, slot, pc) { // devolve as caixas às seções e recalcula as assinaturas
+    let p = 0;
+    for (let id = 5; id <= 13; id++) { const o = slot.map[id]; sav.set(pc.subarray(p, p + G3_SIZES[id]), o); p += G3_SIZES[id]; w16(sav, o + 0xFF6, g3sum(sav, o, G3_SIZES[id])); }
+  }
+  function g3decode(raw) {
+    const pid = u32(raw, 0), key = (pid ^ u32(raw, 4)) >>> 0, dec = new Uint8Array(48);
+    for (let i = 0; i < 48; i += 4) w32(dec, i, u32(raw, 0x20 + i) ^ key);
+    let sum = 0; for (let i = 0; i < 48; i += 2) sum = (sum + u16(dec, i)) & 0xFFFF;
+    const ord = ORD[pid % 24], at = (c) => ord.indexOf(c) * 12;
+    const species = u16(dec, at('G')), exp = u32(dec, at('G') + 4), ivw = u32(dec, at('M') + 4), egg = (ivw >>> 30) & 1;
+    return { species, exp, egg, ok: sum === u16(raw, 0x1C), nick: g3text(raw, 8, 10), ot: g3text(raw, 0x14, 7), pid };
+  }
+  function g3text(d, o, n) {
+    let s = '';
+    for (let i = 0; i < n; i++) { const c = d[o + i]; if (c === 0xFF) break;
+      s += c >= 0xBB && c <= 0xD4 ? String.fromCharCode(65 + c - 0xBB) : c >= 0xD5 && c <= 0xEE ? String.fromCharCode(97 + c - 0xD5) : c >= 0xA1 && c <= 0xAA ? String(c - 0xA1) : c === 0 ? ' ' : c === 0xAB ? '!' : c === 0xAC ? '?' : c === 0xAD ? '.' : c === 0xAE ? '-' : c === 0xB5 ? '♂' : c === 0xB6 ? '♀' : c === 0xB8 ? ',' : '·'; }
+    return s.trim();
+  }
+
+  // ---------- 4ª geração ----------
+  const G4 = [ // layouts (deslocamentos dentro de cada metade de 0x40000)
+    { name: 'Diamond/Pearl', gen: 0, genSize: 0xC100, sto: 0xC100, stoSize: 0x121E0, box: 0xC104, stride: 0xFF0 },
+    { name: 'Platinum', gen: 0, genSize: 0xCF2C, sto: 0xCF2C, stoSize: 0x121E4, box: 0xCF30, stride: 0xFF0 },
+    { name: 'HeartGold/SoulSilver', gen: 0, genSize: 0xF628, sto: 0xF700, stoSize: 0x12310, box: 0xF700, stride: 0x1000 },
+  ];
+  const crc16ccitt = (d, o, n) => { let c = 0xFFFF; for (let i = 0; i < n; i++) { c ^= d[o + i] << 8; for (let j = 0; j < 8; j++) c = c & 0x8000 ? ((c << 1) ^ 0x1021) & 0xFFFF : (c << 1) & 0xFFFF; } return c; };
+  const blockOk = (sav, o, size) => o + size <= sav.length && u16(sav, o + size - 2) === crc16ccitt(sav, o, size - 0x14);
+  function g4find(sav) {
+    for (const L of G4) {
+      const parts = [0, 0x40000].filter((b) => blockOk(sav, b + L.sto, L.stoSize));
+      if (!parts.length) continue;
+      // metade mais nova: maior contador no rodapé do bloco de caixas
+      let best = parts[0];
+      for (const b of parts) { const f = b + L.sto + L.stoSize - 0x14, fb = best + L.sto + L.stoSize - 0x14; if (u32(sav, f) > u32(sav, fb) || (u32(sav, f) === u32(sav, fb) && u32(sav, f + 4) > u32(sav, fb + 4))) best = b; }
+      return { L, base: best, parts };
+    }
+    return null;
+  }
+  const lcg = (s) => (Math.imul(s, 0x41C64E6D) + 0x6073) >>> 0;
+  function g4crypt(raw) { // descriptografa (ou criptografa: é simétrico) os 128 bytes depois do cabeçalho, sem embaralhar
+    const out = raw.slice(); let seed = u16(raw, 6);
+    for (let i = 8; i < 136; i += 2) { seed = lcg(seed); w16(out, i, u16(raw, i) ^ (seed >>> 16)); }
+    return out;
+  }
+  function g4decode(raw) {
+    const pid = u32(raw, 0), dec = g4crypt(raw), sv = ((pid & 0x3E000) >>> 13) % 24, ord = ORD[sv].replace(/G/g, 'A0').replace(/A(?!0)/g, 'B').replace(/E/g, 'C').replace(/M/g, 'D').replace(/A0/g, 'A');
+    let sum = 0; for (let i = 8; i < 136; i += 2) sum = (sum + u16(dec, i)) & 0xFFFF;
+    const blk = (c) => 8 + ord.indexOf(c) * 32;
+    const a = blk('A'), b = blk('B'), c = blk('C');
+    const species = u16(dec, a), exp = u32(dec, a + 8), ivw = u32(dec, b + 0x10), egg = (ivw >>> 30) & 1;
+    let nick = ''; for (let i = 0; i < 11; i++) { const ch = u16(dec, c + i * 2); if (ch === 0xFFFF) break; nick += g4char(ch); }
+    return { species, exp, egg, ok: sum === u16(raw, 6), nick: nick.trim(), pid };
+  }
+  function g4char(ch) {
+    if (ch >= 0x121 && ch <= 0x12A) return String(ch - 0x121);
+    if (ch >= 0x12B && ch <= 0x144) return String.fromCharCode(65 + ch - 0x12B);
+    if (ch >= 0x145 && ch <= 0x15E) return String.fromCharCode(97 + ch - 0x145);
+    if (ch === 0x1DE) return ' '; if (ch === 0x1AB) return '!'; if (ch === 0x1AC) return '?'; if (ch === 0x1AE) return '.'; if (ch === 0x1BE) return '-'; if (ch === 0x1BB) return '♂'; if (ch === 0x1BC) return '♀';
+    return '·';
+  }
+
+  // ---------- interface comum ----------
+  function open(save) {
+    if (!save) return null;
+    const sav = save.slice();
+    const s3 = sav.length >= 0x1C000 ? g3slot(sav) : null;
+    if (s3) {
+      const pc = g3pc(sav, s3), list = [];
+      for (let i = 0; i < 420; i++) { const o = 4 + i * 80; if (empty(pc, o, 80)) continue; const raw = pc.slice(o, o + 80), d = g3decode(raw); list.push(Object.assign({ box: (i / 30 | 0) + 1, slot: i % 30 + 1, i, raw }, d)); }
+      return { gen: 3, game: '3ª geração (GBA)', sav, list,
+        take(i) { const o = 4 + i * 80, raw = pc.slice(o, o + 80); pc.fill(0, o, o + 80); g3store(sav, s3, pc); return raw; },
+        put(raw) { for (let i = 0; i < 420; i++) { const o = 4 + i * 80; if (empty(pc, o, 80)) { pc.set(raw.subarray(0, 80), o); g3store(sav, s3, pc); return { box: (i / 30 | 0) + 1, slot: i % 30 + 1 }; } } return null; } };
+    }
+    const s4 = sav.length >= 0x80000 ? g4find(sav) : null;
+    if (s4) {
+      // grava nas duas metades válidas (a atual e a cópia de segurança), para a mudança valer qualquer que seja a que o jogo abrir
+      const { L, base, parts } = s4, list = [], at = (b, i) => b + L.box + ((i / 30) | 0) * L.stride + (i % 30) * 136, boxAt = (i) => at(base, i);
+      const fix = () => { for (const b of parts) { const o = b + L.sto; w16(sav, o + L.stoSize - 2, crc16ccitt(sav, o, L.stoSize - 0x14)); } };
+      for (let i = 0; i < 540; i++) { const o = boxAt(i); if (empty(sav, o, 136)) continue; const raw = sav.slice(o, o + 136), d = g4decode(raw); list.push(Object.assign({ box: (i / 30 | 0) + 1, slot: i % 30 + 1, i, raw }, d)); }
+      return { gen: 4, game: '4ª geração (DS) · ' + L.name, sav, list,
+        take(i) { const o = boxAt(i), raw = sav.slice(o, o + 136); for (const b of parts) { const p = at(b, i); if (b === base || sav.subarray(p, p + 136).every((x, k) => x === raw[k])) sav.fill(0, p, p + 136); } fix(); return raw; },
+        put(raw) { for (let i = 0; i < 540; i++) { if (parts.every((b) => empty(sav, at(b, i), 136))) { for (const b of parts) sav.set(raw.subarray(0, 136), at(b, i)); fix(); return { box: (i / 30 | 0) + 1, slot: i % 30 + 1 }; } } return null; } };
+    }
+    return null;
+  }
+  return { open, g3decode, g4decode, g4crypt, g3sum, crc16ccitt, G3_SIZES, G4, ORD };
+})();
+if (typeof module !== 'undefined') module.exports = PKBank;
+
 </script>
 <script>
 'use strict';
@@ -5800,6 +5956,7 @@ async function startRom(u8, name, addToLib) {
     const isNds = !is3ds && (/\.nds$/i.test(name) || (u8.length > 0x200 && u8[0x15C] === 0x56 && u8[0x15D] === 0xCF));
     const isGba = !is3ds && (!isNds && /\.(gba|agb)$/i.test(name) || (!/\.(gbc?|cgb)$/i.test(name) && u8.length >= 0xC0 && u8[0xB2] === 0x96 && u8[0x104] !== 0xCE));
     if (!is3ds && !isNds && !isGba) { let x = 0; for (let i = 0x134; i <= 0x14C; i++) x = (x - u8[i] - 1) & 0xFF; if (x !== u8[0x14D]) throw new Error('Arquivo não reconhecido como jogo'); }
+    if (gb2) unlink();
     gb = is3ds ? new N3DS(u8) : isNds ? new NDS(u8) : isGba ? new GBA(u8) : new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] });
     document.body.classList.toggle('gba', isGba || isNds || is3ds); document.body.classList.toggle('nds', isNds || is3ds); document.body.classList.toggle('n3ds', is3ds);
     configCanvas();
@@ -5861,13 +6018,13 @@ function loop(now) {
   if (dt > 100) dt = FRAME_MS;
   acc += dt;
   let n = 0;
-  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && (frameNo & 1) === 1; gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
+  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && (frameNo & 1) === 1; if (gb2) GB.runLinked(gb, gb2); else gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
   if (turbo) { for (let i = gb.sys === 'nds' ? 2 : gb.sys === 'gba' ? 3 : 4; i > 0; i--) step(); acc = 0; n = 1; }
   else { const t0 = performance.now(); while (acc >= FRAME_MS && n < 3) { step(); acc -= FRAME_MS; n++; if (performance.now() - t0 > 11) { if (acc > FRAME_MS) acc = FRAME_MS * 0.5; break; } } }
   slow = gb.sys === 'nds' && msAvg > 14;
   if (now - fpsT > 1000) { emuFps = emuFrames * 1000 / (now - fpsT); emuFrames = 0; fpsT = now; }
   if (acc > FRAME_MS * 3) acc = 0;
-  if (n) { if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
+  if (n) { if (gb2) blitDual(); else if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
 }
 requestAnimationFrame(loop);
 
@@ -5876,7 +6033,8 @@ const DIR = { right: 0, left: 1, up: 2, down: 3 };
 let touchKeys = 0, keyKeys = 0, applied = 0;
 function applyKeys() {
   const k = touchKeys | keyKeys;
-  if (gb) for (let i = 0; i < 12; i++) { const m = 1 << i; if ((k & m) !== (applied & m)) gb.press(i, !!(k & m)); }
+  const tg = gb2 && ctrlP === 2 ? gb2 : gb;
+  if (tg) for (let i = 0; i < 12; i++) { const m = 1 << i; if ((k & m) !== (applied & m)) tg.press(i, !!(k & m)); }
   applied = k;
   const dp = $('dpad');
   dp.classList.toggle('p-right', !!(k & 1)); dp.classList.toggle('p-left', !!(k & 2));
@@ -5947,6 +6105,10 @@ let side = false, sidePref = store.get('lep:side') !== '0';
 const landscapeMQ = matchMedia('(orientation: landscape) and (max-height: 540px)');
 function configCanvas() {
   if (!gb) return;
+  if (gb2) { // dois Game Boys lado a lado
+    side = false; canvas.width = 320; canvas.height = 144; canvas.style.aspectRatio = '320 / 144'; canvas.style.setProperty('--ar', String(320 / 144));
+    img = ctx2d.createImageData(320, 144); img32 = new Uint32Array(img.data.buffer); document.body.classList.remove('side'); blitDual(); ctx2d.putImageData(img, 0, 0); return;
+  }
   side = sidePref && (gb.sys === 'nds' || gb.sys === '3ds') && landscapeMQ.matches;
   const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, hh = gb.height / 2;
   const W = side ? topW + botW : gb.width, H = side ? hh : gb.height;
@@ -6030,6 +6192,74 @@ function showDiag() {
   upd(); clearInterval(diagTimer); diagTimer = setInterval(upd, 500);
 }
 $('mDiag').onclick = showDiag;
+// ---------- Banco de Pokémon ----------
+const bankGet = () => { try { return JSON.parse(store.get('lep:bank') || '[]'); } catch (e) { return []; } };
+const bankSet = (l) => store.set('lep:bank', JSON.stringify(l));
+let bankChanged = false, bankWas = false;
+function bankRow(p, label, act) {
+  const d = document.createElement('div'); d.className = 'rom';
+  d.innerHTML = '<div style="flex:1;min-width:0"><b></b><br><small style="color:var(--muted)"></small></div>';
+  d.querySelector('b').textContent = (p.egg ? '🥚 ' : '') + (p.nick || '?');
+  d.querySelector('small').textContent = 'Nº ' + p.species + ' · ' + p.where;
+  const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font-size:13px;color:var(--accent);font-weight:700'; b.onclick = act; d.appendChild(b); return d;
+}
+function bankRender() {
+  const sav = gb && gb.getSave ? gb.getSave() : null, bk = sav ? PKBank.open(sav) : null, bank = bankGet();
+  $('bankInfo').textContent = !gb ? 'Abra um jogo de Pokémon para usar o banco.' : !sav ? 'Este jogo ainda não tem save. Salve o jogo lá dentro primeiro.' : !bk ? 'Não reconheci este save como Pokémon da 3ª geração (GBA) ou 4ª geração (DS). Nada foi alterado.' : 'Jogo: ' + bk.game + ' · ' + bk.list.length + ' Pokémon nas caixas do PC.';
+  const g = $('bankGame'); g.textContent = '';
+  if (bk) for (const p of bk.list) g.appendChild(bankRow(Object.assign({ where: 'Caixa ' + p.box + ', lugar ' + p.slot + (p.ok ? '' : ' · dados estranhos') }, p), 'Guardar ⬇', () => {
+    if (!p.ok) return toast('Esse Pokémon parece corrompido; não vou mexer nele');
+    bankBackup(sav);
+    const raw = bk.take(p.i); bank.push({ gen: bk.gen, raw: toB64(raw), nick: p.nick, species: p.species, egg: p.egg, from: gb.title, at: Date.now() }); bankSet(bank);
+    bankApply(bk.sav); toast((p.nick || 'Pokémon') + ' foi para o banco'); bankRender();
+  }));
+  if (bk && !bk.list.length) g.innerHTML = '<p class="note">Nenhum Pokémon nas caixas do PC (ou o jogo não foi salvo depois de colocar).</p>';
+  const l = $('bankList'); l.textContent = '';
+  bank.forEach((p, idx) => l.appendChild(bankRow(Object.assign({}, p, { where: 'de ' + p.from + (bk && bk.gen !== p.gen ? ' · ' + p.gen + 'ª geração (outra geração)' : '') }), bk && bk.gen === p.gen ? 'Colocar ⬆' : '—', () => {
+    if (!bk) return toast('Abra um jogo de Pokémon com save');
+    if (bk.gen !== p.gen) return toast('Esse Pokémon é da ' + p.gen + 'ª geração; este jogo é da ' + bk.gen + 'ª');
+    bankBackup(sav);
+    const pos = bk.put(fromB64(p.raw)); if (!pos) return toast('As caixas do PC deste jogo estão cheias');
+    bank.splice(idx, 1); bankSet(bank); bankApply(bk.sav); toast((p.nick || 'Pokémon') + ' foi para a caixa ' + pos.box + ', lugar ' + pos.slot); bankRender();
+  })));
+  if (!bank.length) l.innerHTML = '<p class="note">O banco está vazio.</p>';
+}
+function bankBackup(sav) { try { store.set(savKey() + ':antes-do-banco', toB64(sav)); } catch (e) {} }
+function bankApply(newSav) { gb.loadSave(newSav); gb.saveDirty = true; persistSave(true); bankChanged = true; }
+// ---------- Troca com cabo: dois Game Boys ligados ----------
+let gb2 = null, romId2 = null, ctrlP = 1;
+function blitDual() { const a = gb.out, b = gb2.out; for (let y = 0; y < 144; y++) { img32.set(a.subarray(y * 160, y * 160 + 160), y * 320); img32.set(b.subarray(y * 160, y * 160 + 160), y * 320 + 160); } }
+function setCtrl(p) { const old = gb2 && ctrlP === 2 ? gb2 : gb; if (old) for (let i = 0; i < 12; i++) if (applied & (1 << i)) old.press(i, false); applied = 0; ctrlP = p; $('btnP2').textContent = '🎮 ' + p; applyKeys(); }
+$('btnP2').onclick = () => { if (gb2) setCtrl(ctrlP === 1 ? 2 : 1); };
+function persist2() { if (gb2 && gb2.saveDirty) { const d = gb2.getSave(); if (d) { gb2.saveDirty = false; store.set('lep:sav:' + romId2, toB64(d)); } } }
+setInterval(persist2, 3000);
+function unlink() { if (!gb2) return; persist2(); if (gb) gb.link = null; gb2 = null; $('btnP2').style.display = 'none'; ctrlP = 1; configCanvas(); }
+$('mLink').onclick = async () => {
+  if (!gb || (gb.sys !== 'gb' && gb.sys !== 'gbc')) return toast('Abra primeiro um jogo de Game Boy ou Game Boy Color');
+  if (gb2) { unlink(); closeSheet(); return toast('Cabo desligado'); }
+  closeSheet(); const el = $('pick2List'); el.textContent = '';
+  const all = (await libAll()).filter((r) => !r.sys || r.sys === 'gb' || r.sys === 'gbc');
+  if (!all.length) el.innerHTML = '<p class="note">Nenhum jogo de Game Boy na biblioteca. Abra o segundo jogo uma vez pelo menu e depois volte aqui.</p>';
+  for (const r of all) {
+    const row = document.createElement('div'); row.className = 'rom'; row.innerHTML = '<div class="n"><div></div></div>'; row.querySelector('.n div').textContent = r.name;
+    row.onclick = async () => {
+      const d = await libData(r.id); if (!d) return toast('Não achei esse jogo guardado');
+      const u8 = new Uint8Array(d);
+      try { gb2 = new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] }); } catch (e) { return toast('Não consegui abrir: ' + e.message); }
+      const sv = store.get('lep:sav:' + gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8)); // usa o save do jogo normal
+      if (sv) { try { gb2.loadSave(fromB64(sv)); } catch (e) {} }
+      romId2 = gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8);
+      if (romId2 === romId) { gb2 = null; return toast('Escolha outro jogo: o mesmo jogo dos dois lados usaria o mesmo save'); }
+      gb.link = gb2; gb2.link = gb; $('pick2').style.display = 'none'; $('btnP2').style.display = ''; setCtrl(1); configCanvas();
+      toast('Cabo ligado: ' + r.name + ' à direita');
+    };
+    el.appendChild(row);
+  }
+  $('pick2').style.display = 'block';
+};
+$('pick2Close').onclick = () => { $('pick2').style.display = 'none'; };
+$('mBank').onclick = () => { closeSheet(); bankWas = paused; paused = true; updatePause(); bankChanged = false; $('bank').style.display = 'block'; bankRender(); };
+$('bankClose').onclick = () => { $('bank').style.display = 'none'; if (bankChanged && gb) { gb.reset(); toast('O jogo reiniciou para carregar o save novo'); } paused = bankWas; updatePause(); };
 $('diagClose').onclick = () => { clearInterval(diagTimer); $('diag').style.display = 'none'; };
 function updSound() { $('mSound').textContent = soundOn ? '🔊 Som: ligado' : '🔇 Som: desligado'; }
 $('mSound').onclick = () => { soundOn = !soundOn; store.set('lep:sound', soundOn ? '1' : '0'); updSound(); initAudio(); };
