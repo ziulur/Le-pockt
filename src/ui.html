@@ -279,7 +279,7 @@
         <button class="wide" id="mHelp">📸 Pedir ajuda<small>Tira o print do jogo, junta o diagnóstico e o possível erro, e abre para enviar</small></button>
         <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou (só para ver)</small></button>
       </div>
-      <p class="note">Sem som? Confira se a chave de silencioso do iPhone está desligada.<br><br>Jogo travado ou com imagem errada? Toque em “📸 Pedir ajuda” nessa hora: sai uma imagem com o jogo, o sinal do problema e o diagnóstico, pronta para mandar no Claude, WhatsApp ou e-mail.<br><br>Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
+      <p class="note">Sem som? Confira se a chave de silencioso do iPhone está desligada.<br><br>Jogo travado ou com imagem errada? Toque em “📸 Pedir ajuda” nessa hora: sai uma imagem com o jogo, o sinal do problema e o diagnóstico, pronta para mandar no Claude, WhatsApp ou e-mail.<br><br>🎮 Controle Bluetooth (Xbox, PlayStation, 8BitDo, MFi): conecte no Bluetooth do celular e aperte um botão. Botão de baixo = B, da direita = A, gatilhos de trás = turbo.<br><br>Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
     </div>
 
     <div class="row" style="margin-top:14px"><button id="mClose" style="width:100%;text-align:center">Fechar</button></div>
@@ -581,6 +581,7 @@ const FRAME_MS = 1000 * 70224 / 4194304;
 let last = performance.now(), acc = 0, msAvg = 0, frameNo = 0, slow = false, emuFrames = 0, emuFps = 0, fpsT = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
+  if (padOn) pollPad();
   let dt = now - last; last = now;
   if (!gb || !running || paused) return;
   if (dt > 100) dt = FRAME_MS;
@@ -598,9 +599,9 @@ requestAnimationFrame(loop);
 
 // ---------- Controles ----------
 const DIR = { right: 0, left: 1, up: 2, down: 3 };
-let touchKeys = 0, keyKeys = 0, applied = 0;
+let touchKeys = 0, keyKeys = 0, padKeys = 0, applied = 0;
 function applyKeys() {
-  const k = touchKeys | keyKeys;
+  const k = touchKeys | keyKeys | padKeys;
   const tg = gb2 && ctrlP === 2 ? gb2 : gb;
   if (tg) for (let i = 0; i < 12; i++) { const m = 1 << i; if ((k & m) !== (applied & m)) tg.press(i, !!(k & m)); }
   applied = k;
@@ -770,6 +771,29 @@ let penMouse = false;
 canvas.addEventListener('mousedown', (e) => { penMouse = true; penAt(e, true); });
 window.addEventListener('mousemove', (e) => { if (penMouse) penAt(e, true); });
 window.addEventListener('mouseup', () => { if (penMouse) { penMouse = false; penAt(null, false); } });
+// controle Bluetooth (Xbox, PlayStation, MFi, 8BitDo...) — layout Nintendo: botão de baixo = B, da direita = A
+let padOn = false, padTurbo = false, padMenu = false;
+window.addEventListener('gamepadconnected', (e) => { padOn = true; toast('🎮 Controle conectado: ' + String(e.gamepad.id).split('(')[0].trim().slice(0, 30)); });
+window.addEventListener('gamepaddisconnected', () => { padOn = [...(navigator.getGamepads ? navigator.getGamepads() : [])].some(Boolean); padKeys = 0; applyKeys(); toast('Controle desconectado'); });
+const PADMAP = [[0, 5], [1, 4], [2, 11], [3, 10], [4, 9], [5, 8], [8, 6], [9, 7], [12, 2], [13, 3], [14, 1], [15, 0]];
+function pollPad() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : []; let k = 0, tb = false, menu = false;
+  for (const p of pads) {
+    if (!p) continue; const b = (i) => p.buttons[i] && (p.buttons[i].pressed || p.buttons[i].value > 0.5);
+    for (const [i, key] of PADMAP) if (b(i)) k |= 1 << key;
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    if (ax > 0.5) k |= 1; if (ax < -0.5) k |= 2; if (ay < -0.5) k |= 4; if (ay > 0.5) k |= 8;
+    if (b(7) || b(6)) tb = true; if (b(16)) menu = true;
+  }
+  if (k !== padKeys) { padKeys = k; applyKeys(); }
+  if (tb !== padTurbo) { padTurbo = tb; setTurbo(tb); }
+  if (menu && !padMenu) $('btnMenu') && $('btnMenu').click(); padMenu = menu;
+}
+// tela não apaga enquanto joga
+let wakeLk = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && !wakeLk && gb && document.visibilityState === 'visible') { wakeLk = await navigator.wakeLock.request('screen'); wakeLk.addEventListener('release', () => { wakeLk = null; }); } } catch (e) {} }
+document.addEventListener('visibilitychange', keepAwake);
+['touchstart', 'mousedown', 'keydown'].forEach(ev => document.addEventListener(ev, keepAwake, { passive: true }));
 // teclado
 const KEYMAP = { ArrowRight: 0, ArrowLeft: 1, ArrowUp: 2, ArrowDown: 3, KeyX: 4, KeyK: 4, KeyZ: 5, KeyJ: 5, ShiftRight: 6, Backspace: 6, Enter: 7, KeyS: 8, KeyW: 8, KeyA: 9, KeyQ: 9, KeyD: 10, KeyC: 11 };
 window.addEventListener('keydown', (e) => {
