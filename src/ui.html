@@ -242,6 +242,7 @@
         <button class="wide" id="mTheme">🎨 Cores: LE<small>Toque para trocar o tema dos botões e da tela</small></button>
         <button id="mStick">🕹️ Direcional: setas</button>
         <button id="mBig">🔍 Botões: normais</button>
+        <button class="wide" id="mFill">📐 Tela deitado: tamanho original<small>Esticar preenche todo o espaço entre os controles</small></button>
         <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Na horizontal as duas telas ficam maiores, com os botões por cima</small></button>
       </div>
       <h3>Cores dos jogos de Game Boy clássico</h3>
@@ -667,10 +668,13 @@ window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; t
 // ----- telas lado a lado (DS/3DS deitado) -----
 let side = false, sidePref = store.get('lep:side') !== '0';
 const landscapeMQ = { get matches() { return innerWidth > innerHeight && innerHeight <= 600; } }; // celular deitado
+let fillOn = store.get('lep:fill') !== '0';
 function layoutLand() { // calcula a escala dos controles, as colunas e o tamanho da tela no celular deitado
-  const land = landscapeMQ.matches; document.body.classList.toggle('land', land); if (!land) return;
-  const W = innerWidth, H = innerHeight, sc = Math.max(0.58, Math.min(1, H / 420)), col = Math.round(190 * sc), ar = canvas.width / canvas.height || 1.111;
-  const cw = side ? Math.min(W - 12, (H - 4) * ar) : Math.min(W - 2 * col - 12, (H - 4) * ar);
+  const land = landscapeMQ.matches; document.body.classList.toggle('land', land);
+  if (!land) { canvas.style.height = ''; canvas.style.objectFit = ''; canvas.style.aspectRatio = canvas.width + ' / ' + canvas.height; return; }
+  const W = innerWidth, H = innerHeight, sc = Math.max(0.58, Math.min(1, H / 420)), col = Math.round(180 * sc), ar = canvas.width / canvas.height || 1.111;
+  const maxW = side ? W - 12 : W - 2 * col - 12, cw = fillOn ? maxW : Math.min(maxW, (H - 4) * ar);
+  canvas.style.height = fillOn ? (H - 4) + 'px' : ''; canvas.style.aspectRatio = fillOn ? 'auto' : canvas.width + ' / ' + canvas.height; canvas.style.objectFit = fillOn ? 'fill' : '';
   const b = document.body.style; b.setProperty('--s', sc.toFixed(3)); b.setProperty('--col', col + 'px'); b.setProperty('--cw', Math.floor(cw) + 'px');
 }
 let lastLand = null; const onTurn = () => { const l = landscapeMQ.matches; if (l !== lastLand) { lastLand = l; configCanvas(); } layoutLand(); };
@@ -697,6 +701,9 @@ function blitSide() {
 function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + (sidePref ? 'telas lado a lado' : 'uma em cima da outra'); }
 $('mSide').onclick = () => { sidePref = !sidePref; store.set('lep:side', sidePref ? '1' : '0'); updSide(); configCanvas(); };
 updSide(); layoutLand();
+function updFill() { $('mFill').firstChild.textContent = '📐 Tela deitado: ' + (fillOn ? 'esticar para preencher' : 'tamanho original'); }
+$('mFill').onclick = () => { fillOn = !fillOn; store.set('lep:fill', fillOn ? '1' : '0'); updFill(); layoutLand(); };
+updFill();
 // ----- aparência -----
 const THEMES = [['le', 'LE'], ['arcoiris', 'Arco-íris'], ['neon', 'Neon'], ['oceano', 'Oceano'], ['por-do-sol', 'Pôr do sol'], ['gameboy', 'Game Boy'], ['classico', 'Clássico']];
 let themeIdx = Math.max(0, THEMES.findIndex((t) => t[0] === store.get('lep:theme')));
@@ -711,17 +718,22 @@ $('mTheme').onclick = () => { themeIdx = (themeIdx + 1) % THEMES.length; store.s
 $('mStick').onclick = () => { analogOn = !analogOn; store.set('lep:stick', analogOn ? '1' : '0'); applyLook(); };
 $('mBig').onclick = () => { bigOn = !bigOn; store.set('lep:big', bigOn ? '1' : '0'); applyLook(); };
 applyLook();
+function canvasXY(t, W, H) { // toque -> pixel do jogo (com a imagem esticada ou na proporção original)
+  const r = canvas.getBoundingClientRect();
+  if (canvas.style.objectFit === 'fill') return [(t.clientX - r.left) * W / r.width, (t.clientY - r.top) * H / r.height];
+  const sc = Math.min(r.width / W, r.height / H); return [(t.clientX - (r.left + (r.width - W * sc) / 2)) / sc, (t.clientY - (r.top + (r.height - H * sc) / 2)) / sc];
+}
 function penAt(t, down) {
   if (!gb || (gb.sys !== 'nds' && gb.sys !== '3ds')) return;
   if (!down) { gb.touch(0, 0, false); return; }
   if (side) { // tela de baixo à direita
-    const r = canvas.getBoundingClientRect(), topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, H = gb.height / 2, W = topW + botW, sc = Math.min(r.width / W, r.height / H);
-    const x = (t.clientX - (r.left + (r.width - W * sc) / 2)) / sc - topW, y = (t.clientY - (r.top + (r.height - H * sc) / 2)) / sc;
+    const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, H = gb.height / 2, W = topW + botW, p = canvasXY(t, W, H);
+    const x = p[0] - topW, y = p[1];
     if (x >= 0 && x < botW && y >= 0 && y < H) gb.touch(x, y, true);
     return;
   }
-  const W = gb.width, H = gb.height, r = canvas.getBoundingClientRect(), sc = Math.min(r.width / W, r.height / H);
-  let x = (t.clientX - (r.left + (r.width - W * sc) / 2)) / sc, y = (t.clientY - (r.top + (r.height - H * sc) / 2)) / sc - H / 2;
+  const W = gb.width, H = gb.height, p = canvasXY(t, W, H);
+  let x = p[0], y = p[1] - H / 2;
   if (gb.sys === '3ds') x -= 40; // tela de baixo do 3DS: 320 de largura, centralizada
   const bw = gb.sys === '3ds' ? 320 : 256, bh = H / 2;
   if (y >= 0 && y < bh && x >= 0 && x < bw) gb.touch(x, y, true);
