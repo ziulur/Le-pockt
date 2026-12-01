@@ -278,6 +278,12 @@ section('DS Wi-Fi básico', () => {
   g.w16(1, 0x04808158, 0x6000); check('Wi-Fi: baseband responde o ID 0x6D', g.r16(1, 0x0480815C), 0x6D);
   check('Wi-Fi: rádio nunca fica ocupado', g.r16(1, 0x0480815E) | g.r16(1, 0x04808180), 0);
 });
+section('DS firmware', () => {
+  const g = new NDS(fx('nds-test.nds')), fw = g.fw;
+  let ok = true; for (let b = 0x3FA00; b < 0x3FD00; b += 0x100) if (fw[b + 0xE7] !== 0xFF) ok = false;
+  check('firmware: conexões Wi-Fi marcadas como não configuradas', ok, true);
+  check('firmware: CRC das conexões Wi-Fi não é FFFF', (fw[0x3FAFE] | (fw[0x3FAFF] << 8)) !== 0xFFFF, true);
+});
 section('DS cartucho e save', () => {
   const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 15; i++) g.runFrame();
   const W = (a, v) => g.w32(0, a >>> 0, v | 0);
