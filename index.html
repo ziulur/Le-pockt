@@ -87,7 +87,7 @@
   .turbo.on { color: var(--accent2); }
 
   /* paisagem */
-  @media (orientation: landscape) and (max-height: 540px) {
+  @media (orientation: landscape) and (max-height: 600px) {
     header { position: absolute; top: env(safe-area-inset-top); left: 0; right: 0; z-index: 3; padding: 6px 10px; pointer-events: none; }
     header > * { pointer-events: auto; }
     #gameTitle, .logo { display: none; }
@@ -105,7 +105,10 @@
   }
 
   /* DS/3DS deitado com telas lado a lado: tela grande, botões por cima e meio transparentes */
-  @media (orientation: landscape) and (max-height: 540px) {
+  @media (orientation: landscape) and (max-height: 600px) {
+    /* DS/3DS deitado com uma tela em cima da outra: usa a altura inteira */
+    body.nds:not(.side) .bezel { padding: 3px; border-radius: 10px; background: transparent; box-shadow: none; }
+    body.nds:not(.side) .bezel canvas { width: min(calc(100vw - 300px), calc((100vh - 8px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * var(--ar, .667))); }
     body.side .bezel { padding: 4px; border-radius: 10px; background: transparent; box-shadow: none; }
     body.side .bezel canvas { width: min(calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)), calc((100vh - 16px) * var(--ar, 2.667))); }
     body.side .dpad, body.side .ab, body.side .shoulder, body.side .ss, body.side .turbo { opacity: .5; }
@@ -6147,7 +6150,9 @@ window.addEventListener('mouseup', () => { if (mouseDown) { mouseDown = false; t
 // tela de toque do DS (metade de baixo da imagem)
 // ----- telas lado a lado (DS/3DS deitado) -----
 let side = false, sidePref = store.get('lep:side') !== '0';
-const landscapeMQ = matchMedia('(orientation: landscape) and (max-height: 540px)');
+const landscapeMQ = { get matches() { return innerWidth > innerHeight && innerHeight <= 600; } }; // celular deitado
+let lastLand = null; const onTurn = () => { const l = landscapeMQ.matches; if (l !== lastLand) { lastLand = l; configCanvas(); } };
+addEventListener('resize', onTurn); addEventListener('orientationchange', () => setTimeout(onTurn, 250));
 function configCanvas() {
   if (!gb) return;
   if (gb2) { // dois Game Boys lado a lado
@@ -6166,7 +6171,6 @@ function blitSide() {
   const o = gb.out, w = gb.width, hh = gb.height / 2, d3 = gb.sys === '3ds', topW = d3 ? 400 : w, botW = d3 ? 320 : w, bx = d3 ? 40 : 0, W = topW + botW;
   for (let y = 0; y < hh; y++) { img32.set(o.subarray(y * w, y * w + topW), y * W); img32.set(o.subarray((y + hh) * w + bx, (y + hh) * w + bx + botW), y * W + topW); }
 }
-landscapeMQ.addEventListener ? landscapeMQ.addEventListener('change', configCanvas) : landscapeMQ.addListener(configCanvas);
 function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + (sidePref ? 'telas lado a lado' : 'uma em cima da outra'); }
 $('mSide').onclick = () => { sidePref = !sidePref; store.set('lep:side', sidePref ? '1' : '0'); updSide(); configCanvas(); };
 updSide();
