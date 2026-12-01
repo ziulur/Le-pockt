@@ -48,9 +48,9 @@
   .dpad.p-up .au { border-bottom-color: var(--accent); } .dpad.p-down .ad { border-top-color: var(--accent); }
   .dpad.p-left .al { border-right-color: var(--accent); } .dpad.p-right .ar { border-left-color: var(--accent); }
   .ab { position: absolute; right: 18px; top: 50%; transform: translateY(-50%) rotate(-22deg); width: 160px; height: 90px; }
-  .btn { position: absolute; width: 68px; height: 68px; border-radius: 50%; background: var(--accent); box-shadow: 0 5px 0 #9c2350; color: #fff; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; }
+  .btn { position: absolute; width: 68px; height: 68px; border-radius: 50%; background: var(--bcol, var(--accent)); box-shadow: 0 5px 0 var(--bsh, #9c2350); color: #fff; font-weight: 800; font-size: 20px; display: flex; align-items: center; justify-content: center; }
   .btn.b { left: 0; top: 16px; } .btn.a { right: 0; top: 0; }
-  .btn.sm { width: 50px; height: 50px; font-size: 16px; display: none; background: #7a6cf0; box-shadow: 0 4px 0 #463c9c; }
+  .btn.sm { width: 50px; height: 50px; font-size: 16px; display: none; --bcol: var(--xy, #7a6cf0); --bsh: var(--xysh, #463c9c); box-shadow: 0 4px 0 var(--bsh); }
   .btn.y { left: 14px; top: -44px; } .btn.x { right: 14px; top: -60px; }
   body.nds .btn.sm { display: flex; }
   body.nds canvas { touch-action: none; }
@@ -68,7 +68,7 @@
     body.nds .turbo { top: 2px; height: 30px; font-size: 13px; }
     body.nds .ss { bottom: 6px; }
   }
-  .btn.pressed { transform: translateY(4px); box-shadow: 0 1px 0 #9c2350; }
+  .btn.pressed { transform: translateY(4px); box-shadow: 0 1px 0 var(--bsh, #9c2350); }
   .btn span { transform: rotate(22deg); }
   .ss { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 22px; }
   .pill { width: 70px; height: 24px; border-radius: 12px; background: var(--btn); box-shadow: 0 3px 0 #1a1722; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 1px; display: flex; align-items: center; justify-content: center; }
@@ -108,6 +108,21 @@
     body.side .ss { bottom: 6px; right: 50%; transform: translateX(50%); }
     body.side .turbo { left: 50%; bottom: auto; top: 8px; transform: translateX(-50%); }
   }
+
+  /* ----- aparência: temas, analógico e tamanho ----- */
+  .btn.a { --bcol: var(--btnA, var(--accent)); --bsh: var(--shA, #9c2350); } .btn.b { --bcol: var(--btnB, var(--accent)); --bsh: var(--shB, #9c2350); }
+  .btn.x { --bcol: var(--btnX, var(--xy, #7a6cf0)); --bsh: var(--shX, #463c9c); } .btn.y { --bcol: var(--btnY, var(--xy, #7a6cf0)); --bsh: var(--shY, #463c9c); }
+  .stick { display: none; position: absolute; inset: 5px; border-radius: 50%; background: radial-gradient(circle at 50% 45%, var(--btnHi), var(--btn) 70%); box-shadow: inset 0 0 0 3px rgba(255,255,255,.06), 0 4px 0 rgba(0,0,0,.35); }
+  .knob { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff3, transparent 60%), var(--accent); box-shadow: 0 6px 12px rgba(0,0,0,.45); transition: transform .06s; }
+  body.analog .dpad > div:not(.stick) { display: none; } body.analog .stick { display: block; }
+  body.big .dpad, body.big .ab { scale: 1.15; }
+  body[data-theme="classico"] { --bg: #c9c9cf; --panel: #e4e4ea; --panel2: #d6d6de; --line: #b3b3bd; --text: #1d1d24; --muted: #5d5d6a; --accent: #4a4a58; --accent2: #2f7de1; --btn: #55555f; --btnHi: #6b6b76; --btnA: #3d3d47; --btnB: #3d3d47; --shA: #1c1c22; --shB: #1c1c22; --xy: #3d3d47; --xysh: #1c1c22; }
+  body[data-theme="arcoiris"] { --accent: #ff4f8b; --btnA: #e8433a; --shA: #8f211b; --btnB: #f2c12e; --shB: #9a7612; --btnX: #2f7de1; --shX: #1a4a8c; --btnY: #29b35a; --shY: #166a34; }
+  body[data-theme="neon"] { --bg: #05050a; --panel: #0e0e18; --panel2: #161626; --line: #2a2a44; --text: #e9f7ff; --muted: #7d8ab0; --accent: #00e5ff; --accent2: #ff3df2; --btn: #14142a; --btnHi: #1f1f3d; --btnA: #ff3df2; --shA: #7a1474; --btnB: #00e5ff; --shB: #00707d; --xy: #8a5cff; --xysh: #3d238a; }
+  body[data-theme="neon"] .btn { text-shadow: 0 0 6px #fff; filter: drop-shadow(0 0 8px var(--bcol)); }
+  body[data-theme="gameboy"] { --bg: #0f380f; --panel: #1c4a1c; --panel2: #285a28; --line: #3f6f3f; --text: #e0f8d0; --muted: #9bbc0f; --accent: #8bac0f; --accent2: #c4e05a; --btn: #306230; --btnHi: #3d7a3d; --btnA: #9c2a5a; --shA: #5a1232; --btnB: #9c2a5a; --shB: #5a1232; --xy: #6b5a9c; --xysh: #3b2f63; }
+  body[data-theme="oceano"] { --bg: #0b1b2b; --panel: #11263b; --panel2: #18324c; --line: #24486b; --text: #e6f2ff; --muted: #8fb0d0; --accent: #2bb3ff; --accent2: #ffd166; --btn: #1d3d5c; --btnHi: #275178; --btnA: #2bb3ff; --shA: #13628f; --btnB: #ffd166; --shB: #9c7a24; --xy: #6c7cff; --xysh: #34408f; }
+  body[data-theme="por-do-sol"] { --bg: #1d1020; --panel: #2a1630; --panel2: #36203d; --line: #4b2f52; --accent: #ff8a3d; --accent2: #ffd166; --btn: #4a2a52; --btnHi: #5d3767; --btnA: #ff8a3d; --shA: #8f4313; --btnB: #ff4f6d; --shB: #8f1f33; --xy: #b15cff; --xysh: #5e2a8f; }
 
   /* menu */
   #sheet { position: fixed; inset: 0; background: rgba(8,7,12,.6); display: none; z-index: 10; align-items: flex-end; justify-content: center; }
@@ -159,6 +174,7 @@
   <div class="dpad" id="dpad">
     <div class="h"></div><div class="v"></div><div class="c"></div>
     <div class="arrow au"></div><div class="arrow ad"></div><div class="arrow al"></div><div class="arrow ar"></div>
+    <div class="stick"><div class="knob" id="knob"></div></div>
   </div>
   <div class="ab">
     <div class="btn b" data-key="5"><span>B</span></div>
@@ -184,6 +200,9 @@
       <button id="mLoadState">⏪ Carregar estado<small>Volta ao momento salvo</small></button>
       <button id="mReset">🔄 Reiniciar</button>
       <button id="mSound">🔊 Som: ligado</button>
+      <button class="wide" id="mTheme">🎨 Cores: LE<small>Toque para trocar o tema dos botões e da tela</small></button>
+      <button id="mStick">🕹️ Direcional: setas</button>
+      <button id="mBig">🔍 Botões: normais</button>
       <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Na horizontal as duas telas ficam maiores, com os botões por cima</small></button>
       <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou — mande um print disso</small></button>
     </div>
@@ -5858,8 +5877,9 @@ function applyKeys() {
   dp.classList.toggle('p-up', !!(k & 4)); dp.classList.toggle('p-down', !!(k & 8));
   document.querySelectorAll('[data-key]').forEach(el => el.classList.toggle('pressed', !!(k & (1 << +el.dataset.key))));
 }
+let analogOn = false, stickXY = [0, 0], stickUsed = false;
 function keysFromTouches(touches) {
-  let k = 0;
+  let k = 0; stickUsed = false;
   const dr = $('dpad').getBoundingClientRect();
   const cx = dr.left + dr.width / 2, cy = dr.top + dr.height / 2, rad = dr.width / 2;
   const btns = [...document.querySelectorAll('#controls [data-key]')].map(el => ({ k: +el.dataset.key, r: el.getBoundingClientRect() })).filter(b => b.r.width > 0);
@@ -5867,6 +5887,13 @@ function keysFromTouches(touches) {
     const x = t.clientX, y = t.clientY;
     const dx = x - cx, dy = y - cy;
     if (Math.abs(dx) < rad + 30 && Math.abs(dy) < rad + 30) {
+      if (analogOn) { // analógico: 8 direções pelo ângulo, com zona morta no centro
+        const d = Math.hypot(dx, dy), lim = rad * 0.55, f = d > lim ? lim / d : 1; stickXY = [dx * f, dy * f]; stickUsed = true;
+        if (d < rad * 0.22) continue;
+        const a = Math.atan2(dy, dx), sec = Math.round(a / (Math.PI / 4)) & 7; // 0 direita, 2 baixo, 4 esquerda, 6 cima
+        k |= [1, 1 | 8, 8, 8 | 2, 2, 2 | 4, 4, 4 | 1][sec];
+        continue;
+      }
       if (Math.hypot(dx, dy) < rad * 0.18) continue;
       const th = rad * 0.28;
       if (dx > th && Math.abs(dy) < dx * 2.2) k |= 1;
@@ -5892,6 +5919,8 @@ function keysFromTouches(touches) {
       }
     }
   }
+  if (!stickUsed) stickXY = [0, 0];
+  const kn = $('knob'); if (kn) kn.style.transform = `translate(${stickXY[0]}px, ${stickXY[1]}px)`;
   return k;
 }
 const ctrl = $('controls');
@@ -5928,6 +5957,20 @@ landscapeMQ.addEventListener ? landscapeMQ.addEventListener('change', configCanv
 function updSide() { $('mSide').firstChild.textContent = '🖥️ DS/3DS deitado: ' + (sidePref ? 'telas lado a lado' : 'uma em cima da outra'); }
 $('mSide').onclick = () => { sidePref = !sidePref; store.set('lep:side', sidePref ? '1' : '0'); updSide(); configCanvas(); };
 updSide();
+// ----- aparência -----
+const THEMES = [['le', 'LE'], ['arcoiris', 'Arco-íris'], ['neon', 'Neon'], ['oceano', 'Oceano'], ['por-do-sol', 'Pôr do sol'], ['gameboy', 'Game Boy'], ['classico', 'Clássico']];
+let themeIdx = Math.max(0, THEMES.findIndex((t) => t[0] === store.get('lep:theme')));
+analogOn = store.get('lep:stick') === '1'; let bigOn = store.get('lep:big') === '1';
+function applyLook() {
+  const t = THEMES[themeIdx]; if (t[0] === 'le') delete document.body.dataset.theme; else document.body.dataset.theme = t[0];
+  document.body.classList.toggle('analog', analogOn); document.body.classList.toggle('big', bigOn);
+  $('mTheme').firstChild.textContent = '🎨 Cores: ' + t[1]; $('mStick').textContent = analogOn ? '🕹️ Direcional: analógico' : '🕹️ Direcional: setas'; $('mBig').textContent = bigOn ? '🔍 Botões: grandes' : '🔍 Botões: normais';
+  const mc = document.querySelector('meta[name="theme-color"]'); if (mc) mc.content = getComputedStyle(document.body).getPropertyValue('--bg').trim() || '#16141c';
+}
+$('mTheme').onclick = () => { themeIdx = (themeIdx + 1) % THEMES.length; store.set('lep:theme', THEMES[themeIdx][0]); applyLook(); };
+$('mStick').onclick = () => { analogOn = !analogOn; store.set('lep:stick', analogOn ? '1' : '0'); applyLook(); };
+$('mBig').onclick = () => { bigOn = !bigOn; store.set('lep:big', bigOn ? '1' : '0'); applyLook(); };
+applyLook();
 function penAt(t, down) {
   if (!gb || (gb.sys !== 'nds' && gb.sys !== '3ds')) return;
   if (!down) { gb.touch(0, 0, false); return; }
