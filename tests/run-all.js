@@ -271,6 +271,13 @@ section('DS salvar estado', () => {
   let eq = true; for (let i = 0; i < g.out.length; i++) if (g.out[i] !== h.out[i]) { eq = false; break; }
   check('continuar do estado dá o mesmo resultado em outra cópia', eq && g.cpu[0].r[15] === h.cpu[0].r[15], true);
 });
+section('DS Wi-Fi básico', () => {
+  const g = new NDS(fx('nds-test.nds'));
+  check('Wi-Fi: chip identificado (W_ID)', g.r16(1, 0x04808000), 0x1440);
+  g.w16(1, 0x04804000, 0x1234); check('Wi-Fi: memória guarda o que foi escrito', g.r16(1, 0x04804000), 0x1234);
+  g.w16(1, 0x04808158, 0x6000); check('Wi-Fi: baseband responde o ID 0x6D', g.r16(1, 0x0480815C), 0x6D);
+  check('Wi-Fi: rádio nunca fica ocupado', g.r16(1, 0x0480815E) | g.r16(1, 0x04808180), 0);
+});
 section('DS cartucho e save', () => {
   const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 15; i++) g.runFrame();
   const W = (a, v) => g.w32(0, a >>> 0, v | 0);

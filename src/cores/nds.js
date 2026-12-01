@@ -68,6 +68,7 @@ class NDS {
       `3D polis ${this.dPolys} trocas ${this.dSwaps} dma3d ${this.dDma7}\n3Dq cmds ${this.d3s ? this.d3s.cmd : 0} begin ${this.d3s ? this.d3s.beg : 0} vtx ${this.d3s ? this.d3s.vtx : 0} costas ${this.d3s ? this.d3s.cull : 0} fora ${this.d3s ? this.d3s.clip : 0}\n3Dv fora ${this.d3s && this.d3s.out ? this.d3s.out : '-'} | dentro ${this.d3s && this.d3s.inn ? this.d3s.inn : '-'}\n3Df proj ${this.d3s && this.d3s.outP || '-'} | pos ${this.d3s && this.d3s.outM || '-'}\n3Dp ${this.d3s && this.d3s.poly || '-'}\n3Dl ${this.d3s && this.d3s.list || '-'}\nPIX ${this.pixDiag()}\n3Dt ${this.d3s && this.d3s.pal || '-'} | escritas LCDC ${this.dLcdc} | trocas VRAM ${this.dRemap}\nPROJ ${this.g ? Array.from(this.g.proj, (x) => x.toFixed(2)).join(' ') : ''}\nPOS ${this.g ? Array.from(this.g.pos, (x) => x.toFixed(2)).join(' ') : ''} sp ${this.g ? this.g.sp : 0}\nIRQ9 ${[...this.dIrq].map((v, i) => v ? i + ':' + v : '').filter(Boolean).join(' ')} ctl ${h(io[0][0x60 >> 2], 4)} irq ${g.irq}`,
       `IPC sync ${this.ipcOut[0]}/${this.ipcOut[1]} fifo ${this.fifo[0].n}/${this.fifo[1].n} cnt ${h(this.fcnt[0], 4)}/${h(this.fcnt[1], 4)} err ${this.ferr[0]}/${this.ferr[1]}`,
       `CARD ctl ${h(this.romctrl)} cmd ${h(io[this.cardC][0x1A8 >> 2])} leituras ${this.dCard}`,
+      `WIFI acessos ${this.dWifi || 0}`,
       `SAVE end ${this.svAddrLen} tam ${this.saveData.length} usado ${this.saveUsed ? 1 : 0} ir ${this.irCart ? 1 : 0} cmds ${this.dSv.map(x => h(x, 2)).join(' ')}`,
       `SWI9 ${[...this.dSwi[0]].map(x => h(x, 2)).join(' ')} | SWI7 ${[...this.dSwi[1]].map(x => h(x, 2)).join(' ')}`,
       `R9 ${Array.from(this.cpu[0].r.slice(0, 8), x => h(x)).join(' ')}`,
@@ -262,7 +263,7 @@ class NDS {
 
   // ================= E/S =================
   ioR(c, a) {
-    if (a >= 0x04100000) { if (a === 0x04100000) return this.fifoRecv(c); if (a === 0x04100010) return this.cardRead(); return 0; }
+    if (a >= 0x04100000) { if (a === 0x04100000) return this.fifoRecv(c); if (a === 0x04100010) return this.cardRead(); if (c === 1 && (a >>> 16) >= 0x0480 && (a >>> 16) < 0x0490) return this.wifiR(a & 0xFFFC) | (this.wifiR((a & 0xFFFC) + 2) << 16); return 0; }
     if (a & 0x00FFE000) return 0;
     const o = a & 0x1FFC, io = this.io[c];
     if (c === 0 && o >= 0x600 && o < 0x6A4) return this.gxRead(o);
@@ -286,6 +287,7 @@ class NDS {
     return io[o >> 2];
   }
   ioW(c, a, v, m) {
+    if (c === 1 && (a >>> 16) >= 0x0480 && (a >>> 16) < 0x0490) { const o = a & 0xFFFC; if (m & 0xFFFF) this.wifiW(o, v & 0xFFFF, m & 0xFFFF); if (m >>> 16) this.wifiW(o + 2, v >>> 16, m >>> 16); return; }
     if (a >= 0x04100000 || (a & 0x00FFE000)) return;
     const o = a & 0x1FFC, io = this.io[c], k = o >> 2, old = io[k], nv = ((old & ~m) | (v & m)) >>> 0;
     if (c === 1 && o >= 0x400 && o < 0x520) { this.sndRun(this.cpu[1].cycles); io[k] = nv; this.sndWrite(o, old, nv); return; }
@@ -391,6 +393,27 @@ class NDS {
     this.cardPos += 4;
     if (this.cardPos >= this.cardLen) this.cardDone();
     return v;
+  }
+  // ----- Wi-Fi do ARM7: registradores e memória básicos (o jogo só precisa achar o chip e não travar) -----
+  wifiR(o) {
+    if (!this.wifi) this.wifiInit();
+    this.dWifi++;
+    o &= 0xFFFE; if (o >= 0x8000) o = 0x8000 | (o & 0xFFF);
+    switch (o) {
+      case 0x8000: return 0x1440; // W_ID (DS)
+      case 0x8044: this.wifiRnd = ((this.wifiRnd * 1103515245 + 12345) >>> 0); return (this.wifiRnd >>> 16) & 0x7FF; // W_RANDOM
+      case 0x815E: case 0x8180: return 0; // BB/RF ocupados: nunca
+      case 0x803C: return this.wifi[0x803C >> 1] | 0x0200; // W_POWERSTATE
+      default: return this.wifi[o >> 1];
+    }
+  }
+  wifiInit() { this.wifi = new Uint16Array(0x8000); this.bb = new Uint8Array(0x100); this.bb[0] = 0x6D; this.wifiRnd = 1; this.dWifi = this.dWifi || 0; }
+  wifiW(o, v, m) {
+    if (!this.wifi) this.wifiInit();
+    this.dWifi++;
+    o &= 0xFFFE; if (o >= 0x8000) o = 0x8000 | (o & 0xFFF);
+    v = (this.wifi[o >> 1] & ~m) | (v & m); this.wifi[o >> 1] = v;
+    if (o === 0x8158) { const idx = v & 0xFF, dir = (v >> 12) & 15; if (dir === 5) this.bb[idx] = this.wifi[0x815A >> 1] & 0xFF; else if (dir === 6) this.wifi[0x815C >> 1] = this.bb[idx]; } // baseband
   }
   svAlloc(al, size) { this.svAddrLen = al; this.saveData = new Uint8Array(size || (al === 1 ? 512 : al === 2 ? 0x10000 : 0x100000)).fill(0xFF); }
   auxSpiWrite(v) {
