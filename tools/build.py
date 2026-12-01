@@ -84,7 +84,7 @@ self.addEventListener('fetch', (e) => {
 });
 '''
 
-MANIFEST = {"name": "LE Pocket", "short_name": "LE Pocket", "description": "Emulador de Game Boy, Game Boy Color, Game Boy Advance, Nintendo DS e 3DS (em produção)",
+MANIFEST = {"name": "LE Pocket 3DS", "short_name": "LE Pocket 3DS", "description": "LE Pocket em produção: Game Boy até Nintendo 3DS",
             "lang": "pt-BR", "start_url": "./", "scope": "./", "display": "standalone", "orientation": "any",
             "background_color": "#16141c", "theme_color": "#16141c",
             "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
