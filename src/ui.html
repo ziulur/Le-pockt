@@ -155,6 +155,7 @@
 <header>
   <div class="logo">LE<span>Pocket</span></div>
   <div id="gameTitle">Nenhum jogo carregado</div>
+  <button class="iconbtn" id="btnP2" aria-label="Trocar jogador" style="display:none;width:auto;padding:0 10px">🎮 1</button>
   <button class="iconbtn" id="btnPause" aria-label="Pausar">❚❚</button>
   <button class="iconbtn" id="btnMenu" aria-label="Menu">☰</button>
 </header>
@@ -205,6 +206,8 @@
       <button id="mStick">🕹️ Direcional: setas</button>
       <button id="mBig">🔍 Botões: normais</button>
       <button class="wide" id="mSide">🖥️ DS/3DS deitado: telas lado a lado<small>Na horizontal as duas telas ficam maiores, com os botões por cima</small></button>
+      <button class="wide" id="mLink">🔗 Troca com cabo (2 jogos)<small>Game Boy / Color: liga dois jogos da biblioteca, como o cabo de verdade</small></button>
+      <button class="wide" id="mBank">📦 Banco de Pokémon<small>Guarda Pokémon do PC do jogo e passa para outra versão</small></button>
       <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou — mande um print disso</small></button>
     </div>
     <div id="installBox" style="display:none">
@@ -229,6 +232,22 @@
     Se não sair som, confira se a chave de silencioso do iPhone está desligada. Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
     <div class="row" style="margin-top:14px"><button id="mClose" style="width:100%;text-align:center">Fechar</button></div>
   </div>
+</div>
+<div id="pick2" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
+  <h2 style="margin:4px 0 2px;font-size:20px">🔗 Troca com cabo</h2>
+  <p class="note">Escolha o segundo jogo (Game Boy ou Game Boy Color, da sua biblioteca). Os dois rodam lado a lado ligados pelo cabo. Use o botão 🎮 no topo para escolher qual jogo você controla. Nos dois jogos, vá ao Centro Pokémon e fale com a moça do cabo (2º andar).</p>
+  <div id="pick2List"></div>
+  <button class="primary" id="pick2Close" style="margin-top:12px;width:100%">Cancelar</button>
+</div>
+<div id="bank" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
+  <h2 style="margin:4px 0 2px;font-size:20px">📦 Banco de Pokémon</h2>
+  <p class="note" id="bankInfo"></p>
+  <h3 style="margin:14px 2px 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">No PC deste jogo</h3>
+  <div id="bankGame"></div>
+  <h3 style="margin:16px 2px 6px;font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1px">No banco</h3>
+  <div id="bankList"></div>
+  <p class="note">Como usar: dentro do jogo, coloque o Pokémon numa caixa do PC e <b>salve o jogo</b>. Depois abra o banco. Ao terminar, o jogo reinicia para ler o save novo. Antes de qualquer mudança, uma cópia do save fica guardada.</p>
+  <button class="primary" id="bankClose" style="margin-top:12px;width:100%">Fechar</button>
 </div>
 <div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagClose" style="margin-top:12px;width:100%">Fechar</button></div>
 <div id="toast"></div>
@@ -453,6 +472,7 @@ async function startRom(u8, name, addToLib) {
     const isNds = !is3ds && (/\.nds$/i.test(name) || (u8.length > 0x200 && u8[0x15C] === 0x56 && u8[0x15D] === 0xCF));
     const isGba = !is3ds && (!isNds && /\.(gba|agb)$/i.test(name) || (!/\.(gbc?|cgb)$/i.test(name) && u8.length >= 0xC0 && u8[0xB2] === 0x96 && u8[0x104] !== 0xCE));
     if (!is3ds && !isNds && !isGba) { let x = 0; for (let i = 0x134; i <= 0x14C; i++) x = (x - u8[i] - 1) & 0xFF; if (x !== u8[0x14D]) throw new Error('Arquivo não reconhecido como jogo'); }
+    if (gb2) unlink();
     gb = is3ds ? new N3DS(u8) : isNds ? new NDS(u8) : isGba ? new GBA(u8) : new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] });
     document.body.classList.toggle('gba', isGba || isNds || is3ds); document.body.classList.toggle('nds', isNds || is3ds); document.body.classList.toggle('n3ds', is3ds);
     configCanvas();
@@ -514,13 +534,13 @@ function loop(now) {
   if (dt > 100) dt = FRAME_MS;
   acc += dt;
   let n = 0;
-  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && (frameNo & 1) === 1; gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
+  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && (frameNo & 1) === 1; if (gb2) GB.runLinked(gb, gb2); else gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
   if (turbo) { for (let i = gb.sys === 'nds' ? 2 : gb.sys === 'gba' ? 3 : 4; i > 0; i--) step(); acc = 0; n = 1; }
   else { const t0 = performance.now(); while (acc >= FRAME_MS && n < 3) { step(); acc -= FRAME_MS; n++; if (performance.now() - t0 > 11) { if (acc > FRAME_MS) acc = FRAME_MS * 0.5; break; } } }
   slow = gb.sys === 'nds' && msAvg > 14;
   if (now - fpsT > 1000) { emuFps = emuFrames * 1000 / (now - fpsT); emuFrames = 0; fpsT = now; }
   if (acc > FRAME_MS * 3) acc = 0;
-  if (n) { if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
+  if (n) { if (gb2) blitDual(); else if (side) blitSide(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
 }
 requestAnimationFrame(loop);
 
@@ -529,7 +549,8 @@ const DIR = { right: 0, left: 1, up: 2, down: 3 };
 let touchKeys = 0, keyKeys = 0, applied = 0;
 function applyKeys() {
   const k = touchKeys | keyKeys;
-  if (gb) for (let i = 0; i < 12; i++) { const m = 1 << i; if ((k & m) !== (applied & m)) gb.press(i, !!(k & m)); }
+  const tg = gb2 && ctrlP === 2 ? gb2 : gb;
+  if (tg) for (let i = 0; i < 12; i++) { const m = 1 << i; if ((k & m) !== (applied & m)) tg.press(i, !!(k & m)); }
   applied = k;
   const dp = $('dpad');
   dp.classList.toggle('p-right', !!(k & 1)); dp.classList.toggle('p-left', !!(k & 2));
@@ -600,6 +621,10 @@ let side = false, sidePref = store.get('lep:side') !== '0';
 const landscapeMQ = matchMedia('(orientation: landscape) and (max-height: 540px)');
 function configCanvas() {
   if (!gb) return;
+  if (gb2) { // dois Game Boys lado a lado
+    side = false; canvas.width = 320; canvas.height = 144; canvas.style.aspectRatio = '320 / 144'; canvas.style.setProperty('--ar', String(320 / 144));
+    img = ctx2d.createImageData(320, 144); img32 = new Uint32Array(img.data.buffer); document.body.classList.remove('side'); blitDual(); ctx2d.putImageData(img, 0, 0); return;
+  }
   side = sidePref && (gb.sys === 'nds' || gb.sys === '3ds') && landscapeMQ.matches;
   const topW = gb.sys === '3ds' ? 400 : gb.width, botW = gb.sys === '3ds' ? 320 : gb.width, hh = gb.height / 2;
   const W = side ? topW + botW : gb.width, H = side ? hh : gb.height;
@@ -683,6 +708,74 @@ function showDiag() {
   upd(); clearInterval(diagTimer); diagTimer = setInterval(upd, 500);
 }
 $('mDiag').onclick = showDiag;
+// ---------- Banco de Pokémon ----------
+const bankGet = () => { try { return JSON.parse(store.get('lep:bank') || '[]'); } catch (e) { return []; } };
+const bankSet = (l) => store.set('lep:bank', JSON.stringify(l));
+let bankChanged = false, bankWas = false;
+function bankRow(p, label, act) {
+  const d = document.createElement('div'); d.className = 'rom';
+  d.innerHTML = '<div style="flex:1;min-width:0"><b></b><br><small style="color:var(--muted)"></small></div>';
+  d.querySelector('b').textContent = (p.egg ? '🥚 ' : '') + (p.nick || '?');
+  d.querySelector('small').textContent = 'Nº ' + p.species + ' · ' + p.where;
+  const b = document.createElement('button'); b.textContent = label; b.style.cssText = 'font-size:13px;color:var(--accent);font-weight:700'; b.onclick = act; d.appendChild(b); return d;
+}
+function bankRender() {
+  const sav = gb && gb.getSave ? gb.getSave() : null, bk = sav ? PKBank.open(sav) : null, bank = bankGet();
+  $('bankInfo').textContent = !gb ? 'Abra um jogo de Pokémon para usar o banco.' : !sav ? 'Este jogo ainda não tem save. Salve o jogo lá dentro primeiro.' : !bk ? 'Não reconheci este save como Pokémon da 3ª geração (GBA) ou 4ª geração (DS). Nada foi alterado.' : 'Jogo: ' + bk.game + ' · ' + bk.list.length + ' Pokémon nas caixas do PC.';
+  const g = $('bankGame'); g.textContent = '';
+  if (bk) for (const p of bk.list) g.appendChild(bankRow(Object.assign({ where: 'Caixa ' + p.box + ', lugar ' + p.slot + (p.ok ? '' : ' · dados estranhos') }, p), 'Guardar ⬇', () => {
+    if (!p.ok) return toast('Esse Pokémon parece corrompido; não vou mexer nele');
+    bankBackup(sav);
+    const raw = bk.take(p.i); bank.push({ gen: bk.gen, raw: toB64(raw), nick: p.nick, species: p.species, egg: p.egg, from: gb.title, at: Date.now() }); bankSet(bank);
+    bankApply(bk.sav); toast((p.nick || 'Pokémon') + ' foi para o banco'); bankRender();
+  }));
+  if (bk && !bk.list.length) g.innerHTML = '<p class="note">Nenhum Pokémon nas caixas do PC (ou o jogo não foi salvo depois de colocar).</p>';
+  const l = $('bankList'); l.textContent = '';
+  bank.forEach((p, idx) => l.appendChild(bankRow(Object.assign({}, p, { where: 'de ' + p.from + (bk && bk.gen !== p.gen ? ' · ' + p.gen + 'ª geração (outra geração)' : '') }), bk && bk.gen === p.gen ? 'Colocar ⬆' : '—', () => {
+    if (!bk) return toast('Abra um jogo de Pokémon com save');
+    if (bk.gen !== p.gen) return toast('Esse Pokémon é da ' + p.gen + 'ª geração; este jogo é da ' + bk.gen + 'ª');
+    bankBackup(sav);
+    const pos = bk.put(fromB64(p.raw)); if (!pos) return toast('As caixas do PC deste jogo estão cheias');
+    bank.splice(idx, 1); bankSet(bank); bankApply(bk.sav); toast((p.nick || 'Pokémon') + ' foi para a caixa ' + pos.box + ', lugar ' + pos.slot); bankRender();
+  })));
+  if (!bank.length) l.innerHTML = '<p class="note">O banco está vazio.</p>';
+}
+function bankBackup(sav) { try { store.set(savKey() + ':antes-do-banco', toB64(sav)); } catch (e) {} }
+function bankApply(newSav) { gb.loadSave(newSav); gb.saveDirty = true; persistSave(true); bankChanged = true; }
+// ---------- Troca com cabo: dois Game Boys ligados ----------
+let gb2 = null, romId2 = null, ctrlP = 1;
+function blitDual() { const a = gb.out, b = gb2.out; for (let y = 0; y < 144; y++) { img32.set(a.subarray(y * 160, y * 160 + 160), y * 320); img32.set(b.subarray(y * 160, y * 160 + 160), y * 320 + 160); } }
+function setCtrl(p) { const old = gb2 && ctrlP === 2 ? gb2 : gb; if (old) for (let i = 0; i < 12; i++) if (applied & (1 << i)) old.press(i, false); applied = 0; ctrlP = p; $('btnP2').textContent = '🎮 ' + p; applyKeys(); }
+$('btnP2').onclick = () => { if (gb2) setCtrl(ctrlP === 1 ? 2 : 1); };
+function persist2() { if (gb2 && gb2.saveDirty) { const d = gb2.getSave(); if (d) { gb2.saveDirty = false; store.set('lep:sav:' + romId2, toB64(d)); } } }
+setInterval(persist2, 3000);
+function unlink() { if (!gb2) return; persist2(); if (gb) gb.link = null; gb2 = null; $('btnP2').style.display = 'none'; ctrlP = 1; configCanvas(); }
+$('mLink').onclick = async () => {
+  if (!gb || (gb.sys !== 'gb' && gb.sys !== 'gbc')) return toast('Abra primeiro um jogo de Game Boy ou Game Boy Color');
+  if (gb2) { unlink(); closeSheet(); return toast('Cabo desligado'); }
+  closeSheet(); const el = $('pick2List'); el.textContent = '';
+  const all = (await libAll()).filter((r) => !r.sys || r.sys === 'gb' || r.sys === 'gbc');
+  if (!all.length) el.innerHTML = '<p class="note">Nenhum jogo de Game Boy na biblioteca. Abra o segundo jogo uma vez pelo menu e depois volte aqui.</p>';
+  for (const r of all) {
+    const row = document.createElement('div'); row.className = 'rom'; row.innerHTML = '<div class="n"><div></div></div>'; row.querySelector('.n div').textContent = r.name;
+    row.onclick = async () => {
+      const d = await libData(r.id); if (!d) return toast('Não achei esse jogo guardado');
+      const u8 = new Uint8Array(d);
+      try { gb2 = new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] }); } catch (e) { return toast('Não consegui abrir: ' + e.message); }
+      const sv = store.get('lep:sav:' + gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8)); // usa o save do jogo normal
+      if (sv) { try { gb2.loadSave(fromB64(sv)); } catch (e) {} }
+      romId2 = gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8);
+      if (romId2 === romId) { gb2 = null; return toast('Escolha outro jogo: o mesmo jogo dos dois lados usaria o mesmo save'); }
+      gb.link = gb2; gb2.link = gb; $('pick2').style.display = 'none'; $('btnP2').style.display = ''; setCtrl(1); configCanvas();
+      toast('Cabo ligado: ' + r.name + ' à direita');
+    };
+    el.appendChild(row);
+  }
+  $('pick2').style.display = 'block';
+};
+$('pick2Close').onclick = () => { $('pick2').style.display = 'none'; };
+$('mBank').onclick = () => { closeSheet(); bankWas = paused; paused = true; updatePause(); bankChanged = false; $('bank').style.display = 'block'; bankRender(); };
+$('bankClose').onclick = () => { $('bank').style.display = 'none'; if (bankChanged && gb) { gb.reset(); toast('O jogo reiniciou para carregar o save novo'); } paused = bankWas; updatePause(); };
 $('diagClose').onclick = () => { clearInterval(diagTimer); $('diag').style.display = 'none'; };
 function updSound() { $('mSound').textContent = soundOn ? '🔊 Som: ligado' : '🔇 Som: desligado'; }
 $('mSound').onclick = () => { soundOn = !soundOn; store.set('lep:sound', soundOn ? '1' : '0'); updSound(); initAudio(); };

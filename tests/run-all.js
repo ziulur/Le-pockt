@@ -287,6 +287,58 @@ section('DS firmware', () => {
   check('firmware: leitura rápida (0x0B) igual à normal', spi([0x0B, 3, 0xFE, 0, 0, 0]).slice(5)[0], spi([0x03, 3, 0xFE, 0, 0]).slice(4)[0]);
   check('firmware: CRC das conexões Wi-Fi não é FFFF', (fw[0x3FAFE] | (fw[0x3FAFF] << 8)) !== 0xFFFF, true);
 });
+section('Cabo de link (Game Boy)', () => {
+  const a = new GB(fx('gb-demo.gb')), b = new GB(fx('gb-demo.gb')); a.link = b; b.link = a;
+  a.runFrame(); b.runFrame(); a.if_ = 0; b.if_ = 0;
+  b.wb(0xFF01, 0x42); b.wb(0xFF02, 0x80); a.wb(0xFF01, 0x99); a.wb(0xFF02, 0x81);
+  check('link: transferência espera os 8 bits', a.sb, 0x99);
+  for (let i = 0; i < 40; i++) { a.frameReady = b.frameReady = false; a.runCycles(256); b.runCycles(256); }
+  check('link: os dois trocam o byte', (a.sb << 8) | b.sb, 0x4299);
+  check('link: os dois recebem a interrupção serial e a transferência termina', [(a.if_ & 8) >> 3, (b.if_ & 8) >> 3, a.sc >> 7, b.sc >> 7].join(''), '1100');
+  const c = new GB(fx('gb-demo.gb')); c.runFrame(); c.wb(0xFF01, 0x12); c.wb(0xFF02, 0x81);
+  check('link: sem cabo responde FF como antes', c.sb, 0xFF);
+  GB.runLinked(a, b); check('link: rodar os dois juntos completa um quadro de cada', a.frameReady && b.frameReady, true);
+});
+section('Banco de Pokémon', () => {
+  const B = require(path.join(__dirname, '..', 'src', 'cores', 'pkbank.js'));
+  const w16 = (d, o, v) => { d[o] = v & 255; d[o + 1] = (v >>> 8) & 255; }, w32 = (d, o, v) => { for (let i = 0; i < 4; i++) d[o + i] = (v >>> (i * 8)) & 255; };
+  // --- 3ª geração: save com 2 blocos, Pokémon montado e criptografado como no jogo ---
+  const mk3 = (species, pid, otid, nick) => {
+    const raw = new Uint8Array(80); w32(raw, 0, pid); w32(raw, 4, otid);
+    for (let i = 0; i < 10; i++) raw[8 + i] = i < nick.length ? 0xBB + nick.charCodeAt(i) - 65 : 0xFF;
+    const dec = new Uint8Array(48), ord = B.ORD[pid % 24]; w16(dec, ord.indexOf('G') * 12, species); w32(dec, ord.indexOf('G') * 12 + 4, 1000);
+    let sum = 0; for (let i = 0; i < 48; i += 2) sum = (sum + (dec[i] | (dec[i + 1] << 8))) & 0xFFFF; w16(raw, 0x1C, sum);
+    const key = (pid ^ otid) >>> 0; for (let i = 0; i < 48; i += 4) w32(raw, 0x20 + i, ((dec[i] | (dec[i + 1] << 8) | (dec[i + 2] << 16) | (dec[i + 3] << 24)) ^ key) >>> 0);
+    return raw;
+  };
+  const sav3 = new Uint8Array(0x20000);
+  const build3 = (base, idx) => { for (let s = 0; s < 14; s++) { const o = base + s * 0x1000; w16(sav3, o + 0xFF4, s); w32(sav3, o + 0xFF8, 0x08012025); w32(sav3, o + 0xFFC, idx); w16(sav3, o + 0xFF6, B.g3sum(sav3, o, B.G3_SIZES[s])); } };
+  build3(0, 5); build3(0xE000, 6); // bloco B é o mais novo
+  sav3.set(mk3(25, 0x12345678, 0x0001ABCD, 'PIKACHU'), 0xE000 + 5 * 0x1000 + 4); w16(sav3, 0xE000 + 5 * 0x1000 + 0xFF6, B.g3sum(sav3, 0xE000 + 5 * 0x1000, 3968));
+  let b3 = B.open(sav3);
+  check('3ª ger.: save reconhecido e Pokémon lido', b3 && b3.gen + ':' + b3.list.length + ':' + b3.list[0].nick + ':' + b3.list[0].species + ':' + b3.list[0].ok, '3:1:PIKACHU:25:true');
+  const raw = b3.take(b3.list[0].i), after = B.open(b3.sav);
+  check('3ª ger.: tirar do PC deixa o save válido e vazio', after && after.list.length, 0);
+  const pos = after.put(raw), again = B.open(after.sav);
+  check('3ª ger.: colocar de volta', pos && again && again.list.length + ':' + again.list[0].nick + ':' + pos.box + '/' + pos.slot, '1:PIKACHU:1/1');
+  const bad = sav3.slice(); bad[0xE000 + 5 * 0x1000 + 10] ^= 1; bad[5 * 0x1000 + 10] ^= 1;
+  check('3ª ger.: save com assinatura errada não é tocado', B.open(bad), null);
+  // --- 4ª geração (Platinum) ---
+  const L = B.G4[1], sav4 = new Uint8Array(0x80000);
+  const fix4 = (base, cnt) => { const o = base + L.sto, f = o + L.stoSize - 0x14; w32(sav4, f, cnt); w16(sav4, o + L.stoSize - 2, B.crc16ccitt(sav4, o, L.stoSize - 0x14)); };
+  const mk4 = (species, pid, nick) => {
+    const dec = new Uint8Array(136); w32(dec, 0, pid); const sv = ((pid & 0x3E000) >>> 13) % 24, ord = B.ORD[sv].replace(/G/g, 'a').replace(/A/g, 'B').replace(/E/g, 'C').replace(/M/g, 'D').replace(/a/g, 'A');
+    const at = (c) => 8 + ord.indexOf(c) * 32; w16(dec, at('A'), species);
+    for (let i = 0; i < 11; i++) w16(dec, at('C') + i * 2, i < nick.length ? 0x12B + nick.charCodeAt(i) - 65 : 0xFFFF);
+    let sum = 0; for (let i = 8; i < 136; i += 2) sum = (sum + (dec[i] | (dec[i + 1] << 8))) & 0xFFFF; w16(dec, 6, sum);
+    return B.g4crypt(dec);
+  };
+  fix4(0, 3); sav4.set(mk4(387, 0x0ABCDEF1, 'TURTWIG'), 0x40000 + L.box); fix4(0x40000, 4);
+  const b4 = B.open(sav4);
+  check('4ª ger.: save reconhecido e Pokémon lido', b4 && b4.gen + ':' + b4.list.length + ':' + b4.list[0].nick + ':' + b4.list[0].species + ':' + b4.list[0].ok, '4:1:TURTWIG:387:true');
+  const r4 = b4.take(b4.list[0].i), a4 = B.open(b4.sav); a4.put(r4); const c4 = B.open(a4.sav);
+  check('4ª ger.: tirar e colocar mantém o save válido', c4 && c4.list.length + ':' + c4.list[0].nick, '1:TURTWIG');
+});
 section('DS cartucho e save', () => {
   const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 15; i++) g.runFrame();
   const W = (a, v) => g.w32(0, a >>> 0, v | 0);

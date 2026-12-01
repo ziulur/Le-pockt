@@ -376,7 +376,7 @@ class GB {
     this.vbank = 0; this.wbank = 1; this.double = false; this.key1 = 0;
     this.bcps = 0; this.ocps = 0;
     this.hdmaSrc = 0; this.hdmaDst = 0; this.hdmaLen = 0; this.hdmaActive = false;
-    this.sb = 0; this.sc = 0;
+    this.sb = 0; this.sc = 0; this.serialT = 0;
     this.frameReady = false;
     this.cycles = 0;
     const ap = this.apu;
@@ -464,7 +464,9 @@ class GB {
     switch (a) {
       case 0xFF00: this.joySel = v & 0x30; return;
       case 0xFF01: this.sb = v; return;
-      case 0xFF02: this.sc = v & 0x83; if ((v & 0x81) === 0x81) { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } return;
+      case 0xFF02: this.sc = v & 0x83;
+        if ((v & 0x81) === 0x81) { if (this.link) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
+        return;
       case 0xFF04: {
         const bit = [9, 3, 5, 7][this.tac & 3];
         if ((this.tac & 4) && (this.divc >> bit & 1)) this.incTima();
@@ -662,14 +664,28 @@ class GB {
     this.frameReady = false;
     let guard = 0;
     const lim = 70224 * (this.double ? 2 : 1) * 2;
-    while (!this.frameReady && guard < lim) {
-      const c = this.step();
-      guard += c;
-      this.timerTick(c);
-      const pc = this.double ? c >> 1 : c;
-      this.ppuTick(pc);
-      this.apu.tick(pc);
-    }
+    while (!this.frameReady && guard < lim) guard += this.tick1();
+  }
+  tick1() {
+    const c = this.step();
+    this.timerTick(c);
+    const pc = this.double ? c >> 1 : c;
+    this.ppuTick(pc);
+    this.apu.tick(pc);
+    if (this.serialT > 0 && (this.serialT -= c) <= 0) this.serialDone();
+    return c;
+  }
+  // cabo de link: no fim dos 8 bits os dois Game Boys trocam o byte e os dois recebem a interrupção
+  serialDone() {
+    this.serialT = 0; const o = this.link, mine = this.sb;
+    this.sb = o ? o.sb : 0xFF; this.sc &= 0x7F; this.if_ |= 8;
+    if (o) { o.sb = mine; o.sc &= 0x7F; o.if_ |= 8; }
+  }
+  // roda um pedaço (em ciclos) — usado para rodar dois Game Boys ligados quase ao mesmo tempo
+  runCycles(n) { let used = 0; while (used < n && !this.frameReady) used += this.tick1(); return this.frameReady; }
+  static runLinked(a, b) {
+    a.frameReady = false; b.frameReady = false; let guard = 0;
+    while ((!a.frameReady || !b.frameReady) && guard++ < 4000) { if (!a.frameReady) a.runCycles(256); if (!b.frameReady) b.runCycles(256); }
   }
   timerTick(c) {
     const tac = this.tac;
