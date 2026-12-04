@@ -379,5 +379,17 @@ section('GBA relógio (Pokémon Ruby/Sapphire/Emerald)', () => {
   const d = new Date(), bcd = (x) => ((x / 10) | 0) << 4 | (x % 10);
   check('ano', t[0], bcd(d.getFullYear() % 100)); check('mês', t[1], bcd(d.getMonth() + 1)); check('hora', t[4], bcd(d.getHours()));
 });
+section('Cabo de link pela internet (Game Boy)', () => {
+  const a = new GB(fx('gb-demo.gb')), b = new GB(fx('gb-demo.gb')), q = [];
+  a.net = { send: (t, v) => q.push(['b', t, v]) }; b.net = { send: (t, v) => q.push(['a', t, v]) };
+  const flush = () => { while (q.length) { const [to, t, v] = q.shift(); (to === 'a' ? a : b).netRecv(t, v); } };
+  b.wb(0xFF01, 0x99); b.wb(0xFF02, 0x80); a.wb(0xFF01, 0x42); a.wb(0xFF02, 0x81);
+  a.runFrame(); check('quem comanda espera a resposta (o jogo pausa)', a.netWait, true);
+  flush(); check('os dois trocam o byte pela rede', (a.sb << 8) | b.sb, 0x9942);
+  check('os dois recebem a interrupção', [(a.if_ & 8) >> 3, (b.if_ & 8) >> 3, a.sc >> 7, a.netWait ? 1 : 0].join(''), '1100');
+  a.if_ = 0; b.if_ = 0; a.wb(0xFF01, 1); a.wb(0xFF02, 0x81); b.wb(0xFF01, 2); b.wb(0xFF02, 0x81); a.runFrame(); b.runFrame(); flush();
+  check('os dois comandando ao mesmo tempo não trava', [a.sb, b.sb, a.netWait, b.netWait].join(), '2,1,false,false');
+  a.runFrame(); check('depois da troca o jogo volta a rodar', a.frameReady, true);
+});
 console.log(`\n${pass} testes passaram, ${failN} falharam`);
 process.exit(failN ? 1 : 0);
