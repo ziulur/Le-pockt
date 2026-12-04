@@ -265,6 +265,7 @@
       <div class="pagehead"><button class="back">‹ Voltar</button><b>🧩 Pokémon</b></div>
       <div class="grid">
         <button class="wide" id="mBank">📦 Banco de Pokémon<small>GBA e DS (4ª geração): guarda Pokémon do PC e coloca em outra versão</small></button>
+        <button class="wide" id="mNet">🌐 Batalha e troca online<small>Game Boy / Color: jogue contra outra pessoa pela internet, cada um no seu celular</small></button>
         <button class="wide" id="mLink">🔗 Troca com cabo (2 jogos)<small>Game Boy / Color: liga dois jogos da biblioteca, como o cabo de verdade</small></button>
       </div>
     </div>
@@ -295,6 +296,27 @@
   <p class="note">Escolha o segundo jogo (Game Boy ou Game Boy Color, da sua biblioteca). Os dois rodam lado a lado ligados pelo cabo. Use o botão 🎮 no topo para escolher qual jogo você controla. Nos dois jogos, vá ao Centro Pokémon e fale com a moça do cabo (2º andar).</p>
   <div id="pick2List"></div>
   <button class="primary" id="pick2Close" style="margin-top:12px;width:100%">Cancelar</button>
+</div>
+<div id="net" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
+  <h2 style="margin:4px 0 2px;font-size:20px">🌐 Batalha e troca online</h2>
+  <p class="note">Cada pessoa abre o próprio jogo no próprio celular (Pokémon Red, Blue, Yellow, Gold, Silver, Crystal ou outro jogo de Game Boy com cabo). Conectem aqui e, nos dois jogos, vão ao Centro Pokémon, 2º andar, e falem com a moça do cabo — escolham batalha ou troca. Funciona melhor no Wi-Fi.</p>
+  <p class="note" id="netBlocked" style="display:none;color:#ffd166"></p>
+  <div id="netMain">
+    <div style="font-weight:700;margin:12px 2px 4px" id="netStatus">Desconectado</div>
+    <div id="netRoom" style="display:none;text-align:center;margin:8px 0"><div class="note">Código da sala</div><div id="netCodeBig" style="font:800 42px/1.1 ui-monospace,Menlo,monospace;letter-spacing:6px;color:var(--accent)"></div><button id="netShareRoom" style="margin-top:6px">📤 Mandar convite</button></div>
+    <button class="primary" id="netHost" style="width:100%;margin-top:6px">➕ Criar sala</button>
+    <div style="display:flex;gap:8px;margin-top:8px"><input id="netJoinCode" inputmode="numeric" maxlength="6" placeholder="Código de 6 números" style="flex:1;min-width:0;font-size:18px;padding:10px;border-radius:12px;border:1px solid var(--line,#444);background:var(--card,#222);color:inherit"><button class="primary" id="netJoin">Entrar</button></div>
+    <details style="margin-top:14px"><summary class="note" style="cursor:pointer">A sala não conecta? Usar códigos pelo WhatsApp</summary>
+      <p class="note">1) Um toca em “Gerar convite” e manda o código. 2) O outro cola, toca em “Usar código” e manda de volta o código que aparecer. 3) O primeiro cola a resposta e toca em “Usar código”.</p>
+      <button id="netOffer" style="width:100%">Gerar convite</button>
+      <textarea id="netOut" readonly rows="3" style="width:100%;margin-top:6px;font:12px ui-monospace,monospace;border-radius:10px;background:var(--card,#222);color:inherit;display:none"></textarea>
+      <div style="display:flex;gap:8px;margin-top:6px"><button id="netCopy" style="flex:1;display:none">📋 Copiar</button><button id="netShareCode" style="flex:1;display:none">📤 Enviar</button></div>
+      <textarea id="netIn" rows="3" placeholder="Cole aqui o código que recebeu" style="width:100%;margin-top:6px;font:12px ui-monospace,monospace;border-radius:10px;background:var(--card,#222);color:inherit"></textarea>
+      <button id="netUse" style="width:100%;margin-top:6px">Usar código</button>
+    </details>
+  </div>
+  <button id="netLeave" style="width:100%;margin-top:14px;display:none">🔌 Desconectar</button>
+  <button class="primary" id="netClose" style="margin-top:8px;width:100%">Fechar</button>
 </div>
 <div id="bank" style="display:none;position:fixed;inset:0;z-index:30;background:var(--bg);color:var(--text);padding:calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));overflow:auto">
   <h2 style="margin:4px 0 2px;font-size:20px">📦 Banco de Pokémon</h2>
@@ -690,7 +712,7 @@ class GB {
     this.vbank = 0; this.wbank = 1; this.double = false; this.key1 = 0;
     this.bcps = 0; this.ocps = 0;
     this.hdmaSrc = 0; this.hdmaDst = 0; this.hdmaLen = 0; this.hdmaActive = false;
-    this.sb = 0; this.sc = 0; this.serialT = 0;
+    this.sb = 0; this.sc = 0; this.serialT = 0; this.netWait = false;
     this.frameReady = false;
     this.cycles = 0;
     const ap = this.apu;
@@ -779,7 +801,7 @@ class GB {
       case 0xFF00: this.joySel = v & 0x30; return;
       case 0xFF01: this.sb = v; return;
       case 0xFF02: this.sc = v & 0x83;
-        if ((v & 0x81) === 0x81) { if (this.link) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
+        if ((v & 0x81) === 0x81) { if (this.link || this.net) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
         return;
       case 0xFF04: {
         const bit = [9, 3, 5, 7][this.tac & 3];
@@ -978,7 +1000,7 @@ class GB {
     this.frameReady = false;
     let guard = 0;
     const lim = 70224 * (this.double ? 2 : 1) * 2;
-    while (!this.frameReady && guard < lim) guard += this.tick1();
+    while (!this.frameReady && guard < lim && !this.netWait) guard += this.tick1();
   }
   tick1() {
     const c = this.step();
@@ -991,9 +1013,16 @@ class GB {
   }
   // cabo de link: no fim dos 8 bits os dois Game Boys trocam o byte e os dois recebem a interrupção
   serialDone() {
+    if (this.net && !this.link) { this.serialT = 0; this.netWait = true; this.net.send(0, this.sb); return; } // online: espera o byte do outro jogador
     this.serialT = 0; const o = this.link, mine = this.sb;
     this.sb = o ? o.sb : 0xFF; this.sc &= 0x7F; this.if_ |= 8;
     if (o) { o.sb = mine; o.sc &= 0x7F; o.if_ |= 8; }
+  }
+  // cabo de link pela internet. tipo 0 = byte de quem comanda o relógio, tipo 1 = resposta de quem recebe
+  netRecv(type, b) {
+    if (type === 1) { if (this.netWait) { this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8; this.netWait = false; } return; }
+    if (this.netWait) { this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8; this.netWait = false; return; } // os dois mandaram ao mesmo tempo: cada um fica com o do outro
+    this.net.send(1, this.sb); this.serialT = 0; this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8;
   }
   // roda um pedaço (em ciclos) — usado para rodar dois Game Boys ligados quase ao mesmo tempo
   runCycles(n) { let used = 0; while (used < n && !this.frameReady) used += this.tick1(); return this.frameReady; }
@@ -6065,6 +6094,7 @@ async function startRom(u8, name, addToLib) {
     const isGba = !is3ds && (!isNds && /\.(gba|agb)$/i.test(name) || (!/\.(gbc?|cgb)$/i.test(name) && u8.length >= 0xC0 && u8[0xB2] === 0x96 && u8[0x104] !== 0xCE));
     if (!is3ds && !isNds && !isGba) { let x = 0; for (let i = 0x134; i <= 0x14C; i++) x = (x - u8[i] - 1) & 0xFF; if (x !== u8[0x14D]) throw new Error('Arquivo não reconhecido como jogo'); }
     if (gb2) unlink();
+    if (NET.dc || NET.ws) netClose();
     gb = is3ds ? new N3DS(u8) : isNds ? new NDS(u8) : isGba ? new GBA(u8) : new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] });
     document.body.classList.toggle('gba', isGba || isNds || is3ds); document.body.classList.toggle('nds', isNds || is3ds); document.body.classList.toggle('n3ds', is3ds);
     configCanvas();
@@ -6348,7 +6378,7 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });
 
 // ---------- Botões e menu ----------
-function setTurbo(v) { turbo = v; $('btnTurbo').classList.toggle('on', v); if (v) audioClear(); }
+function setTurbo(v) { if (v && NET.on) return; turbo = v; $('btnTurbo').classList.toggle('on', v); if (v) audioClear(); }
 $('btnTurbo').onclick = () => setTurbo(!turbo);
 function updatePause() { $('btnPause').textContent = paused ? '▶' : '❚❚'; $('btnPause').classList.toggle('on', paused); }
 $('btnPause').onclick = () => { if (!gb) return; paused = !paused; updatePause(); if (paused) persistSave(true); };
@@ -6474,6 +6504,133 @@ $('btnP2').onclick = () => { if (gb2) setCtrl(ctrlP === 1 ? 2 : 1); };
 function persist2() { if (gb2 && gb2.saveDirty) { const d = gb2.getSave(); if (d) { gb2.saveDirty = false; store.set('lep:sav:' + romId2, toB64(d)); } } }
 setInterval(persist2, 3000);
 function unlink() { if (!gb2) return; persist2(); if (gb) gb.link = null; gb2 = null; $('btnP2').style.display = 'none'; ctrlP = 1; configCanvas(); }
+// ---------- Batalha online: cabo de link pela internet (WebRTC, de celular para celular) ----------
+const SITE = 'https://ziulur.github.io/Le-pockt/';
+const NET = { pc: null, dc: null, ws: null, hb: null, w0: 0, peer: '', on: false };
+const RTC_CFG = { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] };
+const netGame = () => gb && (gb.sys === 'gb' || gb.sys === 'gbc');
+const netSt = (t) => { $('netStatus').textContent = t; };
+const rnd = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => (x % 36).toString(36)).join('');
+function netAttach() {
+  if (!netGame() || !NET.dc) return;
+  if (gb2) unlink();
+  const dc = NET.dc; gb.net = { send: (t, v) => { if (dc.readyState === 'open') dc.send(new Uint8Array([t, v])); } };
+  NET.on = true; setTurbo(false); $('netLeave').style.display = ''; $('btnTurbo').disabled = true;
+}
+function netDetach() {
+  NET.on = false; $('btnTurbo').disabled = false; $('netLeave').style.display = 'none'; $('netRoom').style.display = 'none';
+  if (gb && gb.net) { const w = gb.netWait; gb.net = null; if (w) { gb.netWait = false; gb.sb = 0xFF; gb.sc &= 0x7F; gb.if_ |= 8; } }
+}
+function netClose(keepWs) {
+  try { NET.dc && NET.dc.close(); } catch (e) {} try { NET.pc && NET.pc.close(); } catch (e) {}
+  NET.dc = null; NET.pc = null;
+  if (!keepWs) { clearInterval(NET.hb); try { NET.ws && NET.ws.close(); } catch (e) {} NET.ws = null; }
+  netDetach();
+}
+function netPc() {
+  netClose(true); const pc = new RTCPeerConnection(RTC_CFG); NET.pc = pc;
+  pc.onconnectionstatechange = () => { if (NET.pc !== pc) return; const st = pc.connectionState; if (st === 'connecting') netSt('Conectando…'); if (st === 'failed') { netSt('❌ Não deu para ligar os dois celulares (a rede de um deles bloqueia). Tentem os dois no Wi-Fi.'); netDetach(); } if (st === 'disconnected' || st === 'closed') { if (NET.on) toast('Conexão online caiu'); netSt('Desconectado'); netDetach(); } };
+  return pc;
+}
+const iceDone = (pc) => new Promise(r => { if (pc.iceGatheringState === 'complete') return r(); const t = setTimeout(r, 4000); pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); r(); } }); });
+function netDc(dc) {
+  NET.dc = dc; dc.binaryType = 'arraybuffer';
+  dc.onopen = () => { dc.send(JSON.stringify({ hi: gb ? gb.title : '', sys: gb ? gb.sys : '' })); netAttach(); netSt('✅ Conectado'); clearInterval(NET.hb); try { NET.ws && NET.ws.close(); } catch (e) {} NET.ws = null; };
+  dc.onmessage = (e) => {
+    if (typeof e.data === 'string') { let m = {}; try { m = JSON.parse(e.data); } catch (x) {} if ('hi' in m) { NET.peer = String(m.hi || '').slice(0, 20); const t = '✅ Conectado com ' + (NET.peer || 'outro jogador') + (m.sys && gb && m.sys !== gb.sys ? ' (outro tipo de Game Boy)' : ''); netSt(t); toast(t); } return; }
+    if (!gb || !gb.net) return; const u = new Uint8Array(e.data); for (let i = 0; i + 1 < u.length; i += 2) gb.netRecv(u[i], u[i + 1]);
+  };
+  dc.onclose = () => { if (NET.dc === dc) { if (NET.on) toast('Outro jogador saiu'); netSt('Desconectado'); netDetach(); } };
+}
+setInterval(() => { // se o outro sumir no meio de uma troca, o jogo não fica parado para sempre
+  if (gb && gb.net && gb.netWait) { const t = performance.now(); if (!NET.w0) NET.w0 = t; else if (t - NET.w0 > 6000) { NET.w0 = 0; gb.netRecv(1, 0xFF); } } else NET.w0 = 0;
+}, 500);
+// salas com código de 6 números (servidor público só para apresentar os dois celulares; o jogo vai direto de um para o outro)
+function pjOpen(id) {
+  return new Promise((res, rej) => {
+    let ws; try { ws = new WebSocket('wss://0.peerjs.com:443/peerjs?key=peerjs&id=' + id + '&token=' + rnd(10) + '&version=1.5.4'); } catch (e) { return rej(new Error('rede bloqueada')); }
+    NET.ws = ws; const to = setTimeout(() => { rej(new Error('o servidor de salas não respondeu')); try { ws.close(); } catch (e) {} }, 9000);
+    ws.onmessage = (e) => { let m = {}; try { m = JSON.parse(e.data); } catch (x) {} if (m.type === 'OPEN') { clearTimeout(to); res(ws); } else if (m.type === 'ID-TAKEN') { clearTimeout(to); rej(new Error('ID-TAKEN')); } else pjMsg(m).catch(err => netSt('❌ ' + err.message)); };
+    ws.onerror = () => { clearTimeout(to); rej(new Error('sem conexão com o servidor de salas')); };
+    ws.onclose = () => clearInterval(NET.hb);
+    clearInterval(NET.hb); NET.hb = setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'HEARTBEAT' })); }, 5000);
+  });
+}
+const pjSend = (o) => NET.ws && NET.ws.readyState === 1 && NET.ws.send(JSON.stringify(o));
+async function pjMsg(m) {
+  const p = m.payload || {};
+  if (m.type === 'OFFER' && p.sdp) {
+    if (NET.dc && NET.dc.readyState === 'open') return; // sala cheia
+    netSt('Alguém entrou, ligando…'); const pc = netPc(); pc.ondatachannel = (e) => netDc(e.channel);
+    await pc.setRemoteDescription(p.sdp); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
+    pjSend({ type: 'ANSWER', dst: m.src, payload: { sdp: pc.localDescription, type: 'data', connectionId: p.connectionId } });
+  } else if (m.type === 'ANSWER' && p.sdp && NET.pc) { await NET.pc.setRemoteDescription(p.sdp); netSt('Ligando…'); }
+  else if (m.type === 'EXPIRE') netSt('❌ Sala não encontrada. Confira o código e se a outra pessoa está com a sala aberta.');
+}
+async function netHost() {
+  if (!netGame()) return toast('Abra um jogo de Game Boy / Color primeiro');
+  netClose(); netSt('Criando sala…');
+  for (let tries = 0; tries < 4; tries++) {
+    const code = String(100000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 900000));
+    try { await pjOpen('lepocket-' + code); $('netCodeBig').textContent = code; $('netRoom').style.display = ''; netSt('Sala aberta. Mande o código para a outra pessoa e deixe esta tela aberta.'); return; }
+    catch (e) { if (e.message !== 'ID-TAKEN') { netSt('❌ ' + e.message + '. Use os códigos pelo WhatsApp (abaixo).'); return; } }
+  }
+}
+async function netJoin() {
+  if (!netGame()) return toast('Abra um jogo de Game Boy / Color primeiro');
+  const code = $('netJoinCode').value.replace(/\D/g, ''); if (code.length !== 6) return toast('O código tem 6 números');
+  netClose(); netSt('Procurando a sala…');
+  try { await pjOpen('lepocket-g' + rnd(12)); } catch (e) { netSt('❌ ' + e.message + '. Use os códigos pelo WhatsApp (abaixo).'); return; }
+  const pc = netPc(); netDc(pc.createDataChannel('link', { ordered: true }));
+  await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
+  pjSend({ type: 'OFFER', dst: 'lepocket-' + code, payload: { sdp: pc.localDescription, type: 'data', connectionId: 'dc_' + rnd(10), label: 'link', reliable: true, serialization: 'binary' } });
+  netSt('Chamando a sala ' + code + '…');
+}
+// códigos manuais (sem servidor nenhum)
+async function packSdp(o) {
+  const raw = new TextEncoder().encode(JSON.stringify(o));
+  if (typeof CompressionStream !== 'undefined') { const b = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); return 'LE1' + toB64(b); }
+  return 'LE0' + toB64(raw);
+}
+async function unpackSdp(t) {
+  t = t.replace(/\s+/g, ''); const k = t.slice(0, 3), b = fromB64(t.slice(3));
+  const raw = k === 'LE1' ? new Uint8Array(await new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : b;
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+async function showCode(o) { const c = await packSdp(o); $('netOut').value = c; ['netOut', 'netCopy', 'netShareCode'].forEach(i => $(i).style.display = ''); }
+async function netOffer() {
+  if (!netGame()) return toast('Abra um jogo de Game Boy / Color primeiro');
+  netClose(); netSt('Gerando convite…'); const pc = netPc(); netDc(pc.createDataChannel('link', { ordered: true }));
+  await pc.setLocalDescription(await pc.createOffer()); await iceDone(pc);
+  await showCode({ t: 'o', s: pc.localDescription }); netSt('Mande o convite e cole aqui a resposta que receber.');
+}
+async function netUse() {
+  if (!netGame()) return toast('Abra um jogo de Game Boy / Color primeiro');
+  let o; try { o = await unpackSdp($('netIn').value); } catch (e) { return toast('Código inválido — copie ele inteiro'); }
+  if (o.t === 'o') {
+    netClose(); const pc = netPc(); pc.ondatachannel = (e) => netDc(e.channel);
+    await pc.setRemoteDescription(o.s); await pc.setLocalDescription(await pc.createAnswer()); await iceDone(pc);
+    await showCode({ t: 'a', s: pc.localDescription }); netSt('Agora mande este código de resposta de volta.');
+  } else if (o.t === 'a') { if (!NET.pc) return toast('Gere o convite primeiro neste celular'); await NET.pc.setRemoteDescription(o.s); netSt('Ligando…'); }
+  $('netIn').value = '';
+}
+const copyTxt = async (t, ok) => { try { await navigator.clipboard.writeText(t); toast(ok || 'Copiado'); } catch (e) { toast('Não consegui copiar — selecione e copie'); } };
+const shareTxt = async (t) => { try { if (navigator.share) { await navigator.share({ text: t }); return; } } catch (e) { if (e && e.name === 'AbortError') return; } copyTxt(t, 'Convite copiado — cole no WhatsApp'); };
+const netGuard = (f) => () => f().catch(e => netSt('❌ ' + (e && e.message || e)));
+$('mNet').onclick = () => {
+  closeSheet();
+  const blocked = typeof RTCPeerConnection === 'undefined' || typeof WebSocket === 'undefined';
+  $('netBlocked').style.display = blocked ? '' : 'none'; $('netMain').style.display = blocked ? 'none' : '';
+  if (blocked) $('netBlocked').textContent = 'Por segurança, aqui dentro do Claude a internet é bloqueada para a página. Para jogar online, abra o LE Pocket pelo site ' + SITE + ' (no Safari ou Chrome) ou pelo aplicativo, e abra seu jogo lá.';
+  else if (!netGame()) netSt(gb ? 'Por enquanto o online é para Game Boy e Game Boy Color (GBA e DS ainda não).' : 'Abra um jogo de Game Boy / Color primeiro.');
+  $('net').style.display = 'block';
+};
+$('netClose').onclick = () => { $('net').style.display = 'none'; };
+$('netLeave').onclick = () => { netClose(); netSt('Desconectado'); };
+$('netHost').onclick = netGuard(netHost); $('netJoin').onclick = netGuard(netJoin); $('netOffer').onclick = netGuard(netOffer); $('netUse').onclick = netGuard(netUse);
+$('netCopy').onclick = () => copyTxt($('netOut').value);
+$('netShareCode').onclick = () => shareTxt($('netOut').value);
+$('netShareRoom').onclick = () => shareTxt('Bora jogar Pokémon online no LE Pocket! Abra ' + SITE + ', abra seu jogo e vá em ☰ → 🧩 Pokémon → 🌐 Batalha e troca online → Entrar na sala ' + $('netCodeBig').textContent);
 $('mLink').onclick = async () => {
   if (!gb || (gb.sys !== 'gb' && gb.sys !== 'gbc')) return toast('Abra primeiro um jogo de Game Boy ou Game Boy Color');
   if (gb2) { unlink(); closeSheet(); return toast('Cabo desligado'); }

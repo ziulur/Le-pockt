@@ -376,7 +376,7 @@ class GB {
     this.vbank = 0; this.wbank = 1; this.double = false; this.key1 = 0;
     this.bcps = 0; this.ocps = 0;
     this.hdmaSrc = 0; this.hdmaDst = 0; this.hdmaLen = 0; this.hdmaActive = false;
-    this.sb = 0; this.sc = 0; this.serialT = 0;
+    this.sb = 0; this.sc = 0; this.serialT = 0; this.netWait = false;
     this.frameReady = false;
     this.cycles = 0;
     const ap = this.apu;
@@ -465,7 +465,7 @@ class GB {
       case 0xFF00: this.joySel = v & 0x30; return;
       case 0xFF01: this.sb = v; return;
       case 0xFF02: this.sc = v & 0x83;
-        if ((v & 0x81) === 0x81) { if (this.link) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
+        if ((v & 0x81) === 0x81) { if (this.link || this.net) this.serialT = (v & 2) && this.cgb ? 128 : 4096; else { this.sb = 0xFF; this.sc &= 0x7F; this.if_ |= 8; } } // com cabo: espera os 8 bits
         return;
       case 0xFF04: {
         const bit = [9, 3, 5, 7][this.tac & 3];
@@ -664,7 +664,7 @@ class GB {
     this.frameReady = false;
     let guard = 0;
     const lim = 70224 * (this.double ? 2 : 1) * 2;
-    while (!this.frameReady && guard < lim) guard += this.tick1();
+    while (!this.frameReady && guard < lim && !this.netWait) guard += this.tick1();
   }
   tick1() {
     const c = this.step();
@@ -677,9 +677,16 @@ class GB {
   }
   // cabo de link: no fim dos 8 bits os dois Game Boys trocam o byte e os dois recebem a interrupção
   serialDone() {
+    if (this.net && !this.link) { this.serialT = 0; this.netWait = true; this.net.send(0, this.sb); return; } // online: espera o byte do outro jogador
     this.serialT = 0; const o = this.link, mine = this.sb;
     this.sb = o ? o.sb : 0xFF; this.sc &= 0x7F; this.if_ |= 8;
     if (o) { o.sb = mine; o.sc &= 0x7F; o.if_ |= 8; }
+  }
+  // cabo de link pela internet. tipo 0 = byte de quem comanda o relógio, tipo 1 = resposta de quem recebe
+  netRecv(type, b) {
+    if (type === 1) { if (this.netWait) { this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8; this.netWait = false; } return; }
+    if (this.netWait) { this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8; this.netWait = false; return; } // os dois mandaram ao mesmo tempo: cada um fica com o do outro
+    this.net.send(1, this.sb); this.serialT = 0; this.sb = b & 0xFF; this.sc &= 0x7F; this.if_ |= 8;
   }
   // roda um pedaço (em ciclos) — usado para rodar dois Game Boys ligados quase ao mesmo tempo
   runCycles(n) { let used = 0; while (used < n && !this.frameReady) used += this.tick1(); return this.frameReady; }
