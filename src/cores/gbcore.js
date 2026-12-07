@@ -136,10 +136,10 @@ class Cart {
     const n = Math.min(this.ramSize, d.length);
     this.ram.set(d.subarray(0, n));
     if (this.hasRtc && d.length >= this.ramSize + 16) {
-      this.rtc.set(d.subarray(this.ramSize, this.ramSize + 5));
       const dv = new DataView(d.buffer, d.byteOffset, d.byteLength);
       const b = dv.getFloat64(this.ramSize + 8, true);
-      if (isFinite(b) && b > 0) this.rtcBase = b;
+      // só aceita o relógio no formato do LE Pocket (data entre 2000 e 2100); saves de outros emuladores guardam de outro jeito
+      if (isFinite(b) && b > 946684800000 && b < 4102444800000) { this.rtc.set(d.subarray(this.ramSize, this.ramSize + 5)); this.rtcBase = b; }
     }
   }
 }

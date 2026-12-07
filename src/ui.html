@@ -270,6 +270,7 @@
       <div class="grid">
         <button id="mExport">⬇️ Exportar .sav<small>Backup no app Arquivos</small></button>
         <button id="mImport">⬆️ Importar .sav<small>De outro emulador</small></button>
+        <button id="mUndoSav">↩️ Voltar save anterior<small>Desfaz a última importação ou mudança do banco</small></button>
       </div>
       <p class="note">O progresso salvo dentro do jogo é guardado automaticamente neste aparelho (e na sua conta, quando você usa o emulador pelo link do Claude). Mesmo assim, um backup com “Exportar .sav” de vez em quando não faz mal.</p>
     </div>
@@ -364,8 +365,8 @@ function db() {
   if (dbp) return dbp;
   dbp = new Promise((res, rej) => {
     try {
-      const r = indexedDB.open('lepocket', 3);
-      r.onupgradeneeded = (e) => { const d = r.result; if (e.oldVersion < 3 && d.objectStoreNames.contains('roms')) d.deleteObjectStore('roms'); if (!d.objectStoreNames.contains('roms')) d.createObjectStore('roms', { keyPath: 'id' }); if (!d.objectStoreNames.contains('data')) d.createObjectStore('data'); if (!d.objectStoreNames.contains('states')) d.createObjectStore('states'); };
+      const r = indexedDB.open('lepocket', 4);
+      r.onupgradeneeded = (e) => { const d = r.result; if (e.oldVersion < 3 && d.objectStoreNames.contains('roms')) d.deleteObjectStore('roms'); if (!d.objectStoreNames.contains('roms')) d.createObjectStore('roms', { keyPath: 'id' }); if (!d.objectStoreNames.contains('data')) d.createObjectStore('data'); if (!d.objectStoreNames.contains('states')) d.createObjectStore('states'); if (!d.objectStoreNames.contains('saves')) d.createObjectStore('saves'); };
       r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
     } catch (e) { rej(e); }
   });
@@ -376,6 +377,16 @@ async function libData(id) { try { const d = await db(); return await new Promis
 async function libAll() { try { const d = await db(); return await new Promise((res, rej) => { const r = d.transaction('roms').objectStore('roms').getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); }); } catch (e) { return []; } }
 async function libDel(id) { try { const d = await db(); await new Promise((res) => { const tx = d.transaction(['roms', 'data'], 'readwrite'); tx.objectStore('roms').delete(id); tx.objectStore('data').delete(id); tx.oncomplete = res; tx.onerror = res; }); } catch (e) {} }
 async function statePut(id, s) { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction('states', 'readwrite'); tx.objectStore('states').put(s, id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); }
+// saves: guardados no IndexedDB (cabe muito mais que o localStorage, que lota com 3 ou 4 saves de DS) + cópia no localStorage quando couber
+async function savIdbPut(k, b64) { try { const d = await db(); await new Promise((res, rej) => { const tx = d.transaction('saves', 'readwrite'); tx.objectStore('saves').put(b64, k); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); return true; } catch (e) { return false; } }
+async function savIdbDel(k) { try { const d = await db(); d.transaction('saves', 'readwrite').objectStore('saves').delete(k); } catch (e) {} }
+async function savIdbGet(k) { try { const d = await db(); return await new Promise((res) => { const r = d.transaction('saves').objectStore('saves').get(k); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
+function savPut(k, b64) { // devolve false só se não coube em lugar nenhum
+  const ls = store.set(k, b64); if (!ls) { try { localStorage.removeItem(k); } catch (e) {} } // nunca deixar uma cópia velha para trás
+  return savIdbPut(k, b64).then(ok => { if (!ok) savIdbDel(k); return ok || ls; });
+}
+async function savGet(k) { return (await savIdbGet(k)) || store.get(k); }
+try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch (e) {}
 async function stateGet(id) { try { const d = await db(); return await new Promise((res) => { const r = d.transaction('states').objectStore('states').get(id); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); } catch (e) { return null; } }
 async function renderLib() {
   const el = $('lib'); const all = (await libAll()).sort((a, b) => (b.played || 0) - (a.played || 0));
@@ -525,8 +536,8 @@ function persistSave(force) {
   if (!force && !gb.saveDirty) return;
   const d = gb.getSave(); if (!d) return;
   gb.saveDirty = false;
-  const b = toB64(d);
-  if (!store.set(savKey(), b) && !cdb) toast('Sem espaço para salvar — exporte o .sav');
+  const b = toB64(d), myGb = gb;
+  savPut(savKey(), b).then(ok => { if (!ok && !cdb) { toast('⚠️ Sem espaço para salvar — exporte o .sav agora'); if (gb === myGb) gb.saveDirty = true; } });
   cloudPush(b, force);
 }
 setInterval(() => persistSave(false), 3000);
@@ -553,10 +564,10 @@ async function startRom(u8, name, addToLib) {
     configCanvas();
     touchKeys = 0; keyKeys = 0; applied = 0; rsPos = 0;
     romId = gb.title.replace(/\W/g, '_') + '_' + hashRom(u8);
-    const sav = store.get(savKey());
+    const sav = await savGet(savKey());
     if (sav) { try { gb.loadSave(fromB64(sav)); } catch (e) {} }
     else if (gb.hasSave) {
-      const myGb = gb; cloudPull().then(c => { if (c && gb === myGb) { try { gb.loadSave(fromB64(c)); store.set(savKey(), c); gb.reset(); toast('Save recuperado da nuvem ✓'); } catch (e) {} } });
+      const myGb = gb; cloudPull().then(c => { if (c && gb === myGb) { try { gb.loadSave(fromB64(c)); savPut(savKey(), c); gb.reset(); toast('Save recuperado da nuvem ✓'); } catch (e) {} } });
     }
     $('gameTitle').textContent = name.replace(/\.(gbc?|cgb|gba|agb|nds|3dsx|3ds|cci|cxi|zip)$/i, '');
     $('empty').style.display = 'none';
@@ -596,7 +607,12 @@ $('fileRom').onchange = (e) => { const f = e.target.files[0]; e.target.value = '
 $('fileSav').onchange = async (e) => {
   const f = e.target.files[0]; e.target.value = ''; if (!f || !gb) return;
   const d = new Uint8Array(await f.arrayBuffer());
-  gb.loadSave(d); gb.saveDirty = true; persistSave(true); gb.reset(); toast('Save importado — jogo reiniciado'); closeSheet();
+  if (d.length > 16 * 1024 * 1024) return toast('Esse arquivo é grande demais para ser um save — será que escolheu o jogo?');
+  if (d.length < 64) return toast('Esse arquivo é pequeno demais para ser um save');
+  const cur = gb.getSave(); if (cur) await saveBackup(cur, 'antes de importar');
+  try { gb.loadSave(d); } catch (err) { return toast('Não consegui ler esse save: ' + err.message); }
+  gb.saveDirty = true; persistSave(true); gb.reset(); closeSheet();
+  toast('Save importado (' + Math.round(d.length / 1024) + ' KB) — jogo reiniciado' + (cur ? '. Dá para desfazer em Saves' : ''));
 };
 
 // ---------- Loop principal ----------
@@ -947,14 +963,25 @@ function bankRender() {
   })));
   if (!bank.length) l.innerHTML = '<p class="note">O banco está vazio.</p>';
 }
-function bankBackup(sav) { try { store.set(savKey() + ':antes-do-banco', toB64(sav)); } catch (e) {} }
+function bankBackup(sav) { return saveBackup(sav, 'antes do banco'); }
+// cópia do save anterior (antes de importar ou de mexer no banco), para poder desfazer
+async function saveBackup(sav, why) { try { await savPut(savKey() + ':anterior', JSON.stringify({ why, t: Date.now(), b: toB64(sav) })); } catch (e) {} }
+async function saveUndo() {
+  if (!gb) return toast('Abra um jogo primeiro');
+  let o = null; try { o = JSON.parse(await savGet(savKey() + ':anterior')); } catch (e) {}
+  if (!o || !o.b) return toast('Não há save anterior guardado para este jogo');
+  const cur = gb.getSave();
+  gb.loadSave(fromB64(o.b)); gb.saveDirty = true; persistSave(true); gb.reset(); closeSheet();
+  if (cur) await saveBackup(cur, 'antes de desfazer'); // dá para desfazer o desfazer
+  toast('Voltei o save de ' + new Date(o.t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) + ' (' + o.why + ')');
+}
 function bankApply(newSav) { gb.loadSave(newSav); gb.saveDirty = true; persistSave(true); bankChanged = true; }
 // ---------- Troca com cabo: dois Game Boys ligados ----------
 let gb2 = null, romId2 = null, ctrlP = 1;
 function blitDual() { const a = gb.out, b = gb2.out; for (let y = 0; y < 144; y++) { img32.set(a.subarray(y * 160, y * 160 + 160), y * 320); img32.set(b.subarray(y * 160, y * 160 + 160), y * 320 + 160); } }
 function setCtrl(p) { const old = gb2 && ctrlP === 2 ? gb2 : gb; if (old) for (let i = 0; i < 12; i++) if (applied & (1 << i)) old.press(i, false); applied = 0; ctrlP = p; $('btnP2').textContent = '🎮 ' + p; applyKeys(); }
 $('btnP2').onclick = () => { if (gb2) setCtrl(ctrlP === 1 ? 2 : 1); };
-function persist2() { if (gb2 && gb2.saveDirty) { const d = gb2.getSave(); if (d) { gb2.saveDirty = false; store.set('lep:sav:' + romId2, toB64(d)); } } }
+function persist2() { if (gb2 && gb2.saveDirty) { const d = gb2.getSave(); if (d) { gb2.saveDirty = false; savPut('lep:sav:' + romId2, toB64(d)); } } }
 setInterval(persist2, 3000);
 function unlink() { if (!gb2) return; persist2(); if (gb) gb.link = null; gb2 = null; $('btnP2').style.display = 'none'; ctrlP = 1; configCanvas(); }
 // ---------- Batalha online: cabo de link pela internet (WebRTC, de celular para celular) ----------
@@ -1096,7 +1123,7 @@ $('mLink').onclick = async () => {
       const d = await libData(r.id); if (!d) return toast('Não achei esse jogo guardado');
       const u8 = new Uint8Array(d);
       try { gb2 = new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] }); } catch (e) { return toast('Não consegui abrir: ' + e.message); }
-      const sv = store.get('lep:sav:' + gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8)); // usa o save do jogo normal
+      const sv = await savGet('lep:sav:' + gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8)); // usa o save do jogo normal
       if (sv) { try { gb2.loadSave(fromB64(sv)); } catch (e) {} }
       romId2 = gb2.title.replace(/\W/g, '_') + '_' + hashRom(u8);
       if (romId2 === romId) { gb2 = null; return toast('Escolha outro jogo: o mesmo jogo dos dois lados usaria o mesmo save'); }
@@ -1138,6 +1165,7 @@ $('mExport').onclick = () => {
   a.download = $('gameTitle').textContent + '.sav'; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 };
+$('mUndoSav').onclick = () => saveUndo().catch(e => toast('Não deu: ' + e.message));
 $('mImport').onclick = () => { if (!gb) return toast('Abra um jogo primeiro'); $('fileSav').click(); };
 function updPal() { document.querySelectorAll('#palSeg button').forEach(b => b.classList.toggle('sel', b.dataset.pal === palName)); }
 document.querySelectorAll('#palSeg button').forEach(b => b.onclick = () => {
