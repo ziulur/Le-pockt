@@ -78,7 +78,19 @@ class GBA {
     this.saveDirty = false; this.saveUsed = false;
   }
   getSave() { return this.saveUsed ? this.saveData.slice() : null; }
-  loadSave(d) { this.saveData.set(d.subarray(0, Math.min(d.length, this.saveData.length))); this.saveUsed = true; }
+  loadSave(d) {
+    // saves de outros emuladores: ignora um rabicho pequeno no fim (ex.: relógio do mGBA) e, se o tipo do cartucho não foi
+    // reconhecido na ROM, usa o tamanho do arquivo para saber o tipo (senão um save de 128 KB era cortado para 32 KB)
+    const n = [0x200, 0x2000, 0x8000, 0x10000, 0x20000].find(x => d.length >= x && d.length - x < 0x100) || d.length;
+    if (!this.saveKnown && n !== this.saveData.length) {
+      if (n === 0x200 || n === 0x2000) { this.saveType = SAVE_EEPROM; this.saveData = new Uint8Array(0x2000).fill(0xFF); }
+      else if (n === 0x8000) { this.saveType = SAVE_SRAM; this.saveData = new Uint8Array(0x8000).fill(0xFF); }
+      else if (n === 0x10000 || n === 0x20000) { this.saveType = SAVE_FLASH; this.saveData = new Uint8Array(n).fill(0xFF); }
+    } else if (this.saveType === SAVE_FLASH && n === 0x20000 && this.saveData.length === 0x10000 && d.subarray(0x10000, 0x20000).some(x => x !== 0xFF)) {
+      this.saveData = new Uint8Array(0x20000).fill(0xFF); // era Flash de 128 KB
+    }
+    this.saveData.set(d.subarray(0, Math.min(n, this.saveData.length))); this.saveUsed = true;
+  }
 
   reset() {
     this.ewram.fill(0); this.iwram.fill(0); this.pal.fill(0); this.vram.fill(0); this.oam.fill(0); this.io.fill(0);
