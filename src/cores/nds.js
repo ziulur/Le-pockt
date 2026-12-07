@@ -53,10 +53,22 @@ class NDS {
   get width() { return 256; } get height() { return 384; }
   setAudioRate() {}
   get hasSave() { return true; }
-  getSave() { return this.saveUsed && this.saveData.length ? this.saveData.slice() : null; }
+  getSave() {
+    if (!this.saveUsed || !this.saveData.length) return null;
+    const d = this.saveData; if (this.svAddrLen !== 3) return d.slice();
+    // Flash: o chip real tem o tamanho do jogo (Pokémon = 512 KB). Corta a parte nunca usada do fim, em potência de 2,
+    // para o .sav abrir certo em outros emuladores (eles descobrem o tipo pelo tamanho do arquivo)
+    let last = d.length - 1; while (last >= 0 && d[last] === 0xFF) last--;
+    let size = 0x40000; while (size <= last) size *= 2;
+    return d.slice(0, Math.min(size, d.length));
+  }
   loadSave(d) {
+    if (d.length > 16 && String.fromCharCode(...d.subarray(d.length - 16)) === '|-DESMUME SAVE-|') { // .dsv do DeSmuME: tira o rodapé
+      let p = 1; while (p * 2 <= d.length - 16) p *= 2; d = d.subarray(0, p);
+    }
     this.svAddrLen = d.length <= 512 ? 1 : d.length <= 0x10000 ? 2 : 3;
-    const size = this.svAddrLen === 1 ? 512 : this.svAddrLen === 2 ? 0x10000 : Math.max(0x80000, d.length);
+    let size = this.svAddrLen === 1 ? 512 : this.svAddrLen === 2 ? 0x10000 : 0x100000;
+    while (size < d.length) size *= 2;
     this.saveData = new Uint8Array(size).fill(0xFF); this.saveData.set(d.subarray(0, size)); this.saveUsed = true;
   }
   diag() {

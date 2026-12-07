@@ -391,5 +391,14 @@ section('Cabo de link pela internet (Game Boy)', () => {
   check('os dois comandando ao mesmo tempo não trava', [a.sb, b.sb, a.netWait, b.netWait].join(), '2,1,false,false');
   a.runFrame(); check('depois da troca o jogo volta a rodar', a.frameReady, true);
 });
+section('Saves: importar e exportar', () => {
+  const n = new NDS(fx('nds-test.nds')), sv = new Uint8Array(0x80000).fill(0xFF); sv[5] = 1; sv[0x7FFFF] = 2;
+  n.loadSave(sv); check('DS: save de 512 KB volta com 512 KB', n.getSave().length, 0x80000);
+  const dsv = new Uint8Array(0x80000 + 122); dsv.set(sv); '|-DESMUME SAVE-|'.split('').forEach((c, i) => dsv[dsv.length - 16 + i] = c.charCodeAt(0));
+  n.loadSave(dsv); const back = n.getSave(); check('DS: .dsv do DeSmuME sem o rodapé', [back.length, back[5], back[0x7FFFF]].join(), '524288,1,2');
+  const n2 = new NDS(fx('nds-test.nds')); n2.loadSave(new Uint8Array(0x100000).fill(0xFF).fill(7, 0, 0x30000)); check('DS: parte vazia do fim é cortada', n2.getSave().length, 0x40000);
+  const g = new GBA(fx('gba-demo.gba')); g.saveKnown = false; const f = new Uint8Array(0x20010).fill(0xFF); f[0x1FFFF] = 9;
+  g.loadSave(f); check('GBA: save de 128 KB de outro emulador não é cortado', [g.getSave().length, g.getSave()[0x1FFFF]].join(), '131072,9');
+});
 console.log(`\n${pass} testes passaram, ${failN} falharam`);
 process.exit(failN ? 1 : 0);
