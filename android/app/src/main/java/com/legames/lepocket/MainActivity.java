@@ -5,7 +5,11 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.WindowManager;
+import android.util.Base64;
+import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
+import android.widget.Toast;
+import java.io.OutputStream;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
@@ -17,6 +21,27 @@ import androidx.webkit.WebViewAssetLoader;
 public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private byte[] pendingFile; // arquivo esperando o usuário escolher onde salvar
+
+    // ponte para a página: salvar arquivos (save .sav, print de ajuda, estado) — o WebView não baixa blob sozinho
+    public class Ponte {
+        @JavascriptInterface
+        public void salvar(final String nome, final String base64, final String tipo) {
+            runOnUiThread(() -> {
+                try {
+                    pendingFile = Base64.decode(base64, Base64.DEFAULT);
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    i.addCategory(Intent.CATEGORY_OPENABLE);
+                    i.setType(tipo == null || tipo.isEmpty() ? "application/octet-stream" : tipo);
+                    i.putExtra(Intent.EXTRA_TITLE, nome);
+                    startActivityForResult(i, 2);
+                } catch (Exception e) {
+                    pendingFile = null;
+                    Toast.makeText(MainActivity.this, "Não consegui salvar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+    }
 
     @Override
     protected void onCreate(Bundle state) {
@@ -55,6 +80,7 @@ public class MainActivity extends Activity {
                 return true;
             }
         });
+        web.addJavascriptInterface(new Ponte(), "LEPocketAndroid");
         if (state == null) web.loadUrl("https://appassets.androidplatform.net/assets/index.html");
         else web.restoreState(state);
     }
@@ -62,6 +88,17 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == 2) {
+            byte[] f = pendingFile; pendingFile = null;
+            if (result != RESULT_OK || data == null || data.getData() == null || f == null) return;
+            try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
+                o.write(f);
+                Toast.makeText(this, "Arquivo salvo ✓", Toast.LENGTH_SHORT).show();
+            } catch (Exception e) {
+                Toast.makeText(this, "Não consegui salvar: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+            return;
+        }
         if (request != 1 || fileCallback == null) return;
         Uri[] uris = (result == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;
         fileCallback.onReceiveValue(uris);

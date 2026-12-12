@@ -2,7 +2,14 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.legames.lepocket'
     compileSdk 34
-    defaultConfig { applicationId 'com.legames.lepocket3ds'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+    defaultConfig { applicationId 'com.legames.lepocket3ds'; minSdk 24; targetSdk 34; versionCode = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as Integer; versionName = '1.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0') }
+    // chave fixa (vem do segredo LEPOCKET_KEYSTORE do GitHub): todo APK novo sai com a mesma assinatura,
+    // então a atualização instala por cima sem desinstalar e sem perder os saves. Sem o segredo, usa a chave de teste.
+    def chave = file('../lepocket.keystore')
+    if (chave.exists()) {
+        signingConfigs { fixa { storeFile chave; storePassword 'lepocket'; keyAlias 'lepocket'; keyPassword 'lepocket' } }
+        buildTypes { debug { signingConfig signingConfigs.fixa } }
+    }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies { implementation 'androidx.webkit:webkit:1.11.0' }
