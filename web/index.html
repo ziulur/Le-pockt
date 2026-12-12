@@ -5925,6 +5925,12 @@ let palName = store.get('lep:pal') || 'verde'; if (!PALETTES[palName]) palName =
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 1800); }
 
 // ---------- base64 ----------
+// baixar um arquivo: no app de Android usa a ponte (o WebView não baixa blob); no navegador, link de download
+async function baixarArquivo(name, blob) {
+  if (window.LEPocketAndroid && window.LEPocketAndroid.salvar) { const u8 = new Uint8Array(await blob.arrayBuffer()); window.LEPocketAndroid.salvar(name, toB64(u8), blob.type || 'application/octet-stream'); return true; }
+  if (dl) { try { await dl.save({ filename: name, data: blob }); return true; } catch (e) { return false; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return true;
+}
 function toB64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); }
 function fromB64(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }
 function hashRom(u8) { let h = 0x811c9dc5; for (let i = 0; i < u8.length; i += 7) { h ^= u8[i]; h = Math.imul(h, 16777619) >>> 0; } return h.toString(16); }
@@ -6496,7 +6502,7 @@ async function askHelp() {
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text, title: 'Ajuda LE Pocket' }); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   // sem compartilhar: baixa a imagem e copia o texto
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  await baixarArquivo(name, blob);
   try { await navigator.clipboard.writeText(text); toast('Imagem salva e texto copiado — cole na conversa'); } catch (e) { toast('Imagem salva — envie na conversa'); }
 }
 $('mHelp').onclick = askHelp;
@@ -6517,8 +6523,7 @@ async function dumpState() {
   if (typeof CompressionStream !== 'undefined') { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = '.lepstate.gz'; }
   const name = 'estado-' + String(gb.title || 'jogo').replace(/[^\w-]+/g, '_') + '-' + Date.now().toString(36) + ext, file = new File([blob], name, { type: 'application/octet-stream' });
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Estado LE Pocket' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-  if (dl) { try { await dl.save({ filename: name, data: blob }); toast('Arquivo salvo: ' + name); return; } catch (e) {} }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  await baixarArquivo(name, blob);
   toast('Arquivo salvo (' + Math.round(blob.size / 1024) + ' KB): mande na conversa');
 }
 $('diagDump').onclick = () => dumpState().catch(e => toast('Não deu: ' + e.message));
@@ -6750,12 +6755,9 @@ $('mLoadState').onclick = async () => {
 $('mExport').onclick = () => {
   if (!gb) return toast('Abra um jogo primeiro');
   const d = gb.getSave(); if (!d) return toast('Este jogo ainda não gravou nenhum save');
-  const fname = $('gameTitle').textContent + '.sav';
-  if (dl) { dl.save({ filename: fname, data: new Blob([d], { type: 'application/octet-stream' }) }).catch(() => toast('Download cancelado')); return; }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([d], { type: 'application/octet-stream' }));
-  a.download = $('gameTitle').textContent + '.sav'; document.body.appendChild(a); a.click();
-  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  const fname = String((gb && gb.title) || $('gameTitle').textContent || 'jogo').replace(/[\\/:*?"<>|]+/g, '_').trim() + '.sav';
+  persistSave(true);
+  baixarArquivo(fname, new Blob([d], { type: 'application/octet-stream' })).then(ok => toast(ok ? (window.LEPocketAndroid ? 'Escolha onde guardar o ' + fname : 'Save exportado: ' + fname) : 'Download cancelado'));
 };
 $('mUndoSav').onclick = () => saveUndo().catch(e => toast('Não deu: ' + e.message));
 $('mImport').onclick = () => { if (!gb) return toast('Abra um jogo primeiro'); $('fileSav').click(); };
