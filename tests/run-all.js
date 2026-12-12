@@ -400,5 +400,24 @@ section('Saves: importar e exportar', () => {
   const g = new GBA(fx('gba-demo.gba')); g.saveKnown = false; const f = new Uint8Array(0x20010).fill(0xFF); f[0x1FFFF] = 9;
   g.loadSave(f); check('GBA: save de 128 KB de outro emulador não é cortado', [g.getSave().length, g.getSave()[0x1FFFF]].join(), '131072,9');
 });
+section('DS: casos do diagnóstico do Pokémon Diamond', () => {
+  const g = new NDS(fx('nds-test.nds')); for (let i = 0; i < 4; i++) g.runFrame();
+  // bancos de vídeo exatamente como no diagnóstico (VRAM 00818B83 03808283 8281)
+  g.w32(0, 0x04000240, 0x00818B83); g.w8(0, 0x04000244, 0x83); g.w8(0, 0x04000245, 0x82); g.w8(0, 0x04000246, 0x80); g.w16(0, 0x04000248, 0x8281);
+  g.w16(0, 0x06010000, 0x1234); g.w16(0, 0x06204000, 0x5678); g.w16(0, 0x06400000, 0x9ABC); g.w16(0, 0x06600000, 0xDEF0);
+  g.w8(0, 0x04000242, 0x80); g.w8(0, 0x04000248, 0x80); g.w8(0, 0x04000245, 0x80); g.w8(0, 0x04000249, 0x80); // tudo para LCDC para conferir
+  check('fundo de cima (banco C) guarda o que o jogo escreveu', g.r16(0, 0x06850000), 0x1234);
+  check('fundo de baixo (banco H) guarda o que o jogo escreveu', g.r16(0, 0x06898000 + 0x4000), 0x5678);
+  check('bonecos de cima (banco F)', g.r16(0, 0x06890000), 0x9ABC);
+  check('bonecos de baixo (banco I)', g.r16(0, 0x068A0000), 0xDEF0);
+  // DMA de HBlank continua nos quadros pulados (celular lento)
+  for (let i = 0; i < 64; i++) g.w32(0, 0x02100000 + i * 4, 0xA0000000 + i);
+  g.w32(0, 0x040000B0, 0x02100000); g.w32(0, 0x040000B4, 0x02180000); g.w32(0, 0x040000B8, (0x80000000 | (2 << 27) | (1 << 26) | 64) >>> 0);
+  g.skipDraw = true; g.runFrame(); g.runFrame(); g.skipDraw = false;
+  check('cópia de HBlank termina mesmo pulando quadros', (g.r32(0, 0x02180000 + 63 * 4) >>> 0).toString(16), 'a000003f');
+  // fundo giratório volta ao ponto de referência a cada quadro
+  g.w32(0, 0x04000038, 0x100); g.w16(0, 0x04000032, 0x40); g.runFrame(); const a = g.affX[0][1]; g.runFrame();
+  check('ponto de referência recarregado a cada quadro', g.affX[0][1], a);
+});
 console.log(`\n${pass} testes passaram, ${failN} falharam`);
 process.exit(failN ? 1 : 0);
