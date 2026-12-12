@@ -324,7 +324,7 @@
   <p class="note">Como usar: dentro do jogo, coloque o Pokémon numa caixa do PC e <b>salve o jogo</b>. Depois abra o banco. Ao terminar, o jogo reinicia para ler o save novo. Antes de qualquer mudança, uma cópia do save fica guardada.</p>
   <button class="primary" id="bankClose" style="margin-top:12px;width:100%">Fechar</button>
 </div>
-<div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagHelp" style="margin-top:12px;width:100%">📸 Enviar print com diagnóstico</button><button id="diagClose" style="margin-top:8px;width:100%">Fechar</button></div>
+<div id="diag" style="display:none;position:fixed;inset:0;z-index:30;background:#0d0c11;color:#d8f5e6;padding:calc(12px + env(safe-area-inset-top)) 10px 10px;overflow:auto"><pre id="diagTxt" style="margin:0;font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;user-select:text"></pre><button class="primary" id="diagHelp" style="margin-top:12px;width:100%">📸 Enviar print com diagnóstico</button><button id="diagDump" style="margin-top:8px;width:100%">🧪 Enviar estado do jogo para análise</button><button id="diagClose" style="margin-top:8px;width:100%">Fechar</button></div>
 <div id="toast"></div>
 <input type="file" id="fileRom">
 <input type="file" id="fileSav">
@@ -930,6 +930,28 @@ async function askHelp() {
   try { await navigator.clipboard.writeText(text); toast('Imagem salva e texto copiado — cole na conversa'); } catch (e) { toast('Imagem salva — envie na conversa'); }
 }
 $('mHelp').onclick = askHelp;
+// estado completo do jogo (memória, vídeo, registradores) num arquivo .lepstate, para eu abrir e ver exatamente o que deu errado
+function packState(st) {
+  return JSON.stringify(st, (k, v) => {
+    if (ArrayBuffer.isView(v)) return { __t: v.constructor.name, d: toB64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+    if (typeof v === 'number' && !isFinite(v)) return { __n: String(v) };
+    if (v instanceof Map || v instanceof Set) return undefined;
+    return v;
+  });
+}
+async function dumpState() {
+  if (!gb || !gb.saveState) return toast('Abra um jogo primeiro');
+  toast('Preparando o arquivo…');
+  const st = gb.saveState(); st.diag = gb.diag ? gb.diag() : ''; st.app = { ua: navigator.userAgent, w: innerWidth, h: innerHeight, dsMode, t: Date.now() };
+  let blob = new Blob([packState(st)], { type: 'application/json' }), ext = '.lepstate.json';
+  if (typeof CompressionStream !== 'undefined') { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = '.lepstate.gz'; }
+  const name = 'estado-' + String(gb.title || 'jogo').replace(/[^\w-]+/g, '_') + '-' + Date.now().toString(36) + ext, file = new File([blob], name, { type: 'application/octet-stream' });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Estado LE Pocket' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  if (dl) { try { await dl.save({ filename: name, data: blob }); toast('Arquivo salvo: ' + name); return; } catch (e) {} }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  toast('Arquivo salvo (' + Math.round(blob.size / 1024) + ' KB): mande na conversa');
+}
+$('diagDump').onclick = () => dumpState().catch(e => toast('Não deu: ' + e.message));
 $('diagHelp').onclick = () => { $('diag').style.display = 'none'; clearInterval(diagTimer); askHelp(); };
 // ---------- Banco de Pokémon ----------
 const bankGet = () => { try { return JSON.parse(store.get('lep:bank') || '[]'); } catch (e) { return []; } };
