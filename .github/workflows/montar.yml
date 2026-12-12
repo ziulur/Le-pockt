@@ -53,7 +53,8 @@ jobs:
       - name: Chave fixa do APK (segredo LEPOCKET_KEYSTORE)
         env:
           KS: ${{ secrets.LEPOCKET_KEYSTORE }}
-        run: if [ -n "$KS" ]; then echo "$KS" | base64 -d > android/lepocket.keystore && echo "usando a chave fixa"; else echo "sem chave fixa: APK com chave de teste"; fi
+        run: |
+          if [ -n "$KS" ]; then echo "$KS" | base64 -d > android/lepocket.keystore && echo "usando a chave fixa"; else echo "sem chave fixa - APK com chave de teste"; fi
       - run: gradle -p android assembleDebug --no-daemon
       - name: Confere o APK
         run: cp android/app/build/outputs/apk/debug/app-debug.apk LE-Pocket.apk && unzip -l LE-Pocket.apk | grep -E "assets/index.html|classes.dex|AndroidManifest.xml"
