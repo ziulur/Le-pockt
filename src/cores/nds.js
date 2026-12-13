@@ -98,7 +98,7 @@ class NDS {
   // ----- Salvar estado: copia toda a memória e o estado interno (o jogo continua exatamente de onde parou) -----
   pixDiag() {
     const s = this.d3s, h = (v, k) => (v >>> 0).toString(16).toUpperCase().padStart(k, '0'), R = (o) => h(this.io16[o >> 1], 4);
-    const regs = `BG0 ${R(8)} BG1 ${R(0xA)} BG2 ${R(0xC)} BG3 ${R(0xE)} BLD ${R(0x50)} ALF ${R(0x52)} Y ${R(0x54)} WIN ${R(0x48)}/${R(0x4A)} MB ${R(0x6C)}`;
+    const regs = `BG0 ${R(8)} BG1 ${R(0xA)} BG2 ${R(0xC)} BG3 ${R(0xE)} BLD ${R(0x50)} ALF ${R(0x52)} Y ${R(0x54)} WIN ${R(0x48)}/${R(0x4A)} MB ${R(0x6C)} | B: BG0 ${R(0x1008)} BG1 ${R(0x100A)} BG2 ${R(0x100C)} BG3 ${R(0x100E)} BLD ${R(0x1050)} WIN ${R(0x1048)}/${R(0x104A)} EXT ${h(this.io[0][0x1000 >> 2] >>> 30, 1)}`;
     if (!s || !s.px) return '3D vazio · ' + regs;
     const top = (this.io[0][0x304 >> 2] & 0x8000) !== 0, o = this.out[(s.px.y + (top ? 0 : 192)) * 256 + s.px.x];
     return `3D em ${s.px.x},${s.px.y} cor ${h(s.px.c, 4)} alfa ${s.px.a} → tela ${h(o & 0xFFFFFF, 6)} · ${regs}`;
