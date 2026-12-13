@@ -279,6 +279,7 @@
       <div class="pagehead"><button class="back">‹ Voltar</button><b>🛠️ Ajuda e diagnóstico</b></div>
       <div class="grid">
         <button class="wide" id="mHelp">📸 Pedir ajuda<small>Tira o print do jogo, junta o diagnóstico e o possível erro, e abre para enviar</small></button>
+        <button class="wide" id="mDump">🧪 Enviar estado do jogo<small>Arquivo com tudo do jogo nesta hora — é o que mais ajuda a achar erro de imagem no DS</small></button>
         <button class="wide" id="mDiag">🩺 Diagnóstico<small>Mostra onde o jogo parou (só para ver)</small></button>
       </div>
       <p class="note">Sem som? Confira se a chave de silencioso do iPhone está desligada.<br><br>Jogo travado ou com imagem errada? Toque em “📸 Pedir ajuda” nessa hora: sai uma imagem com o jogo, o sinal do problema e o diagnóstico, pronta para mandar no Claude, WhatsApp ou e-mail.<br><br>🎮 Controle Bluetooth (Xbox, PlayStation, 8BitDo, MFi): conecte no Bluetooth do celular e aperte um botão. Botão de baixo = B, da direita = A, gatilhos de trás = turbo.<br><br>Jogos não vêm incluídos: use cópias suas ou jogos homebrew gratuitos.</p>
@@ -6511,7 +6512,10 @@ async function askHelp() {
   const text = 'Ajuda LE Pocket — ' + gb.sys.toUpperCase() + ' · ' + gb.title + '\nO que aconteceu: (escreva aqui)\n\nSinal:\n' + sig.join('\n') + '\n\n' + head + '\n\n' + dg + '\n\n' + extra;
   const file = new File([blob], name, { type: 'image/png' });
   try {
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], text, title: 'Ajuda LE Pocket' }); return; }
+    // no DS, vai junto o estado completo do jogo (é o que mostra exatamente onde está o erro)
+    const files = [file]; if (gb.sys === 'nds' && gb.saveState) { try { files.push(await stateFile()); } catch (e) {} }
+    if (navigator.canShare && navigator.canShare({ files })) { await navigator.share({ files, text, title: 'Ajuda LE Pocket' }); return; }
+    if (files.length > 1 && window.LEPocketAndroid) { toast('Salve o arquivo do estado e mande na conversa'); await baixarArquivo(files[1].name, files[1]); return; }
   } catch (e) { if (e && e.name === 'AbortError') return; }
   // sem compartilhar: baixa a imagem e copia o texto
   await baixarArquivo(name, blob);
@@ -6527,17 +6531,22 @@ function packState(st) {
     return v;
   });
 }
+async function stateFile() { // .json (o app do Claude aceita), com o estado compactado dentro
+  const st = gb.saveState(); st.diag = gb.diag ? gb.diag() : ''; st.app = { ua: navigator.userAgent, w: innerWidth, h: innerHeight, dsMode, lite: liteOn, t: Date.now() };
+  let body = packState(st);
+  if (typeof CompressionStream !== 'undefined') { const gz = new Uint8Array(await new Response(new Blob([body]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer()); body = JSON.stringify({ lepstate: 1, jogo: gb.title, gz: toB64(gz) }); }
+  const name = 'estado-' + String(gb.title || 'jogo').replace(/[^\w-]+/g, '_') + '-' + Date.now().toString(36) + '.json';
+  return new File([body], name, { type: 'application/json' });
+}
 async function dumpState() {
   if (!gb || !gb.saveState) return toast('Abra um jogo primeiro');
   toast('Preparando o arquivo…');
-  const st = gb.saveState(); st.diag = gb.diag ? gb.diag() : ''; st.app = { ua: navigator.userAgent, w: innerWidth, h: innerHeight, dsMode, t: Date.now() };
-  let blob = new Blob([packState(st)], { type: 'application/json' }), ext = '.lepstate.json';
-  if (typeof CompressionStream !== 'undefined') { blob = await new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); ext = '.lepstate.gz'; }
-  const name = 'estado-' + String(gb.title || 'jogo').replace(/[^\w-]+/g, '_') + '-' + Date.now().toString(36) + ext, file = new File([blob], name, { type: 'application/octet-stream' });
+  const file = await stateFile();
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Estado LE Pocket' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
-  await baixarArquivo(name, blob);
-  toast('Arquivo salvo (' + Math.round(blob.size / 1024) + ' KB): mande na conversa');
+  await baixarArquivo(file.name, file);
+  toast('Arquivo salvo (' + Math.round(file.size / 1024) + ' KB): mande ele na conversa pelo clipe');
 }
+$('mDump').onclick = () => { closeSheet(); dumpState().catch(e => toast('Não deu: ' + e.message)); };
 $('diagDump').onclick = () => dumpState().catch(e => toast('Não deu: ' + e.message));
 $('diagHelp').onclick = () => { $('diag').style.display = 'none'; clearInterval(diagTimer); askHelp(); };
 // ---------- Banco de Pokémon ----------
