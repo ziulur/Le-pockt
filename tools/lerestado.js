@@ -9,7 +9,11 @@ function unpack(txt) {
     return v;
   });
 }
-function load(file) { let raw = fs.readFileSync(file); if (raw[0] === 0x1F && raw[1] === 0x8B) raw = zlib.gunzipSync(raw); return unpack(raw.toString('utf8')); }
+function load(file) {
+  let raw = fs.readFileSync(file); if (raw[0] === 0x1F && raw[1] === 0x8B) raw = zlib.gunzipSync(raw);
+  let txt = raw.toString('utf8'); if (txt.startsWith('{"lepstate"')) { const w = JSON.parse(txt); txt = zlib.gunzipSync(Buffer.from(w.gz, 'base64')).toString('utf8'); }
+  return unpack(txt);
+}
 function render(st, romFile) {
   const g = new NDS(new Uint8Array(fs.readFileSync(romFile))); g.loadState(st);
   for (let line = 0; line < 192; line++) { const swap = g.io[0][0x304 >> 2] & 0x8000; g.drawEngine(0, line, (swap ? line : line + 192) * 256); g.drawEngine(1, line, (swap ? line + 192 : line) * 256); }
