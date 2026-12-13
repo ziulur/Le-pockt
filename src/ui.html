@@ -235,6 +235,7 @@
       <div class="grid">
         <button id="mReset">🔄 Reiniciar<small>Volta ao começo (o save fica)</small></button>
         <button id="mSound">🔊 Som: ligado</button>
+        <button class="wide" id="mLite">⚡ Modo leve: desligado<small>Para celular fraco: o DS roda mais rápido (desenha menos quadros e alivia o processador). Pode deixar algumas animações menos suaves</small></button>
       </div>
     </div>
 
@@ -567,7 +568,7 @@ async function startRom(u8, name, addToLib) {
     if (NET.dc || NET.ws) netClose();
     gb = is3ds ? new N3DS(u8) : isNds ? new NDS(u8) : isGba ? new GBA(u8) : new GB(u8, { sampleRate: actx ? actx.sampleRate : 44100, shades: PALETTES[palName] });
     document.body.classList.toggle('gba', isGba || isNds || is3ds); document.body.classList.toggle('nds', isNds || is3ds); document.body.classList.toggle('n3ds', is3ds);
-    configCanvas();
+    configCanvas(); applyLite();
     touchKeys = 0; keyKeys = 0; applied = 0; rsPos = 0;
     romId = gb.title.replace(/\W/g, '_') + '_' + hashRom(u8);
     const sav = await savGet(savKey());
@@ -623,6 +624,15 @@ $('fileSav').onchange = async (e) => {
 
 // ---------- Loop principal ----------
 const FRAME_MS = 1000 * 70224 / 4194304;
+// modo leve (celular fraco): processador do DS mais leve + pula mais quadros de desenho
+let liteOn = store.get('lep:lite') === '1', slowHint = 0;
+function applyLite() {
+  $('mLite').firstChild.textContent = '⚡ Modo leve: ' + (liteOn ? 'ligado' : 'desligado');
+  if (gb && gb.sys === 'nds' && gb.cpu && gb.cpu[0]) gb.cpu[0].base = liteOn ? 3 : 2; // ARM9: menos instruções por quadro
+}
+applyLite();
+$('mLite').onclick = () => { liteOn = !liteOn; store.set('lep:lite', liteOn ? '1' : '0'); applyLite(); toast(liteOn ? '⚡ Modo leve ligado' : 'Modo leve desligado'); };
+let skipLvl = 1, lastOut = null; // desenha 1 a cada (skipLvl+1) quadros quando está lento
 let last = performance.now(), acc = 0, msAvg = 0, frameNo = 0, slow = false, emuFrames = 0, emuFps = 0, fpsT = performance.now();
 function loop(now) {
   requestAnimationFrame(loop);
@@ -632,13 +642,15 @@ function loop(now) {
   if (dt > 100) dt = FRAME_MS;
   acc += dt;
   let n = 0;
-  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && (frameNo & 1) === 1; if (gb2) GB.runLinked(gb, gb2); else gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
+  const step = () => { const tf = performance.now(); frameNo++; gb.skipDraw = slow && frameNo % (skipLvl + 1) !== 0; if (gb2) GB.runLinked(gb, gb2); else gb.runFrame(); const ms = performance.now() - tf; msAvg += (ms - msAvg) * 0.05; emuFrames++; pumpAudio(); };
   if (turbo) { for (let i = gb.sys === 'nds' ? 2 : gb.sys === 'gba' ? 3 : 4; i > 0; i--) step(); acc = 0; n = 1; }
   else { const t0 = performance.now(); while (acc >= FRAME_MS && n < 3) { step(); acc -= FRAME_MS; n++; if (performance.now() - t0 > 11) { if (acc > FRAME_MS) acc = FRAME_MS * 0.5; break; } } }
-  slow = gb.sys === 'nds' && msAvg > 14;
+  slow = (gb.sys === 'nds' || gb.sys === '3ds') && (msAvg > 14 || liteOn);
+  skipLvl = liteOn ? (msAvg > 22 ? 3 : 2) : 1;
+  if (gb.sys === 'nds' && !liteOn && emuFps && emuFps < 40) { if (++slowHint === 600) toast('Lento neste celular? Ligue ⚡ Modo leve em ☰ → 🎮 Jogo e som'); } else slowHint = Math.min(slowHint, 599);
   if (now - fpsT > 1000) { emuFps = emuFrames * 1000 / (now - fpsT); emuFrames = 0; fpsT = now; }
   if (acc > FRAME_MS * 3) acc = 0;
-  if (n) { if (gb2) blitDual(); else if (side) blitSide(); else if (single) blitSingle(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
+  if (n && (gb.out !== lastOut || gb.sys !== 'nds')) { lastOut = gb.out; if (gb2) blitDual(); else if (side) blitSide(); else if (single) blitSingle(); else img32.set(gb.out); ctx2d.putImageData(img, 0, 0); }
 }
 requestAnimationFrame(loop);
 
@@ -738,7 +750,7 @@ function layoutLand() { // calcula a escala dos controles, as colunas e o tamanh
 }
 let lastLand = null; const onTurn = () => { const l = landscapeMQ.matches; if (l !== lastLand) { lastLand = l; configCanvas(); } layoutLand(); };
 addEventListener('resize', onTurn); addEventListener('orientationchange', () => setTimeout(onTurn, 250));
-function configCanvas() {
+function configCanvas() { lastOut = null;
   if (!gb) return;
   if (gb2) { // dois Game Boys lado a lado
     side = false; canvas.width = 320; canvas.height = 144; canvas.style.aspectRatio = '320 / 144'; canvas.style.setProperty('--ar', String(320 / 144));
